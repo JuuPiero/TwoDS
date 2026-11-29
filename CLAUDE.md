@@ -130,3 +130,5 @@ host-tested (`tests/Makefile` compiles `src/{core,scene,text,filters,events,asse
   -O3 gave ~9% fewer Citra ticks on the sprite path but bigger code (16 KB I-cache on the ARM11):
   kept -O2 until it can be measured on hardware. Citra's tick cost is ~2.5 ticks per ARM
   instruction (particle path estimate).
+- Citra takes mouse clicks on its window as touches: a stray click during `shot.sh events` stops the
+  scripted touch sequence (the example then logs other counters). Re-run before suspecting the code.
