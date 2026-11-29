@@ -239,6 +239,57 @@ TEST(render_masks_scissor_and_stencil) {
     delete s;
 }
 
+TEST(render_masks_inverse_and_cutoff) {
+    Fixture f;
+    TextureSource* s = makeSource(8, 8);
+    Texture t(s);
+    Container stage;
+    Container* c = stage.addChild(new Container());
+    Graphics* m = stage.addChild(new Graphics());
+    m->rect(10, 20, 30, 40).fill(0xFFFFFF);  // would be a scissor, but inverse masks use the stencil
+    c->setMask(m, true);
+    CHECK(c->maskInverse());
+    c->addChild(new Sprite(&t));
+    RenderStats st = f.frame(&stage);
+    CHECK(!f.dev.hasOp("scissor:10,20,30,40"));
+    CHECK(f.dev.hasOp("stencil:incr:0"));
+    CHECK(f.dev.hasOp("stencil:test:0"));   // outside: pixels the shape left at 0
+    CHECK(f.dev.hasOp("stencil:decr:1"));
+    CHECK_EQ(st.drawCalls, 3);
+    CHECK(f.dev.draws[1].stencil == StencilMode::Test);
+    CHECK_EQ(f.dev.draws[1].stencilRef, 0);
+    // back to a normal mask: inverse flag cleared by setMask(m)
+    c->setMask(m);
+    CHECK(!c->maskInverse());
+    // alpha cutoff of the mask's cut-out program
+    m->clear();
+    m->circle(50, 50, 20).fill(0xFFFFFF);
+    m->maskAlphaCutoff = 0.25f;
+    f.frame(&stage);
+    CHECK(f.dev.draws[0].state.program && f.dev.draws[0].state.program->alphaTest);
+    CHECK_NEAR(f.dev.draws[0].state.program->alphaRef, 0.25f, 1e-6f);
+    stage.destroyChildren();
+    delete s;
+}
+
+TEST(mesh_vertex_alphas) {
+    Fixture f;
+    TextureSource* s = makeSource(8, 8);
+    Texture t(s);
+    Container stage;
+    MeshSimple* mesh = stage.addChild(new MeshSimple(&t, {0, 0, 10, 0, 10, 10}, {0, 0, 1, 0, 1, 1}, {0, 1, 2}));
+    mesh->geometry()->alphas = {1.0f, 0.5f, 0.0f};
+    mesh->alpha = 0.5f;
+    f.frame(&stage);
+    CHECK_EQ(f.dev.draws.size(), (size_t)1);
+    const auto& v = f.dev.draws[0].vertices;
+    CHECK_EQ(v[0].color, packVertexColor(0xFFFFFF, 0.5f));
+    CHECK_EQ(v[1].color, packVertexColor(0xFFFFFF, 0.25f));
+    CHECK_EQ(v[2].color, packVertexColor(0xFFFFFF, 0.0f));
+    stage.destroyChildren();
+    delete s;
+}
+
 TEST(render_texture_and_filters) {
     Fixture f;
     TextureSource* s = makeSource(8, 8);

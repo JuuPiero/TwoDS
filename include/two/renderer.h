@@ -19,13 +19,14 @@ public:
     Renderer* renderer = nullptr;
     Rectangle view;          // world region of the current target (culling)
     bool maskWriting = false;  // drawing mask geometry into the stencil buffer
+    float maskAlphaRef = 0.5f; // alpha test of the mask being written (Container::maskAlphaCutoff)
 
     // The draw state for a texture + blend mode (overridden while writing masks).
     inline DrawState state(TextureSource* tex, BlendMode blend) const {
         DrawState s;
         s.texture = tex;
         if (maskWriting) {
-            s.program = maskProgram(tex);
+            s.program = maskProgram(tex, maskAlphaRef);
             s.blend = BlendMode::None;
             s.colorMask = 0;
         } else {
@@ -33,7 +34,7 @@ public:
         }
         return s;
     }
-    static const CombinerProgram* maskProgram(TextureSource* tex);
+    static const CombinerProgram* maskProgram(TextureSource* tex, float alphaRef = 0.5f);
 };
 
 struct RendererOptions {
@@ -101,7 +102,7 @@ private:
     TWO_ALWAYS_INLINE void renderSpriteFast(class Sprite* s, const Matrix& pw, uint32_t pwid, bool pwIdentity, float palpha, uint32_t ptint,
                                  BlendMode pblend);
     void renderFiltered(Container* c);
-    void pushMask(Container* m);
+    void pushMask(Container* m, bool inverse = false);
     void popMask(Container* m);
     void drawMaskGeometry(Container* m);
     void renderMaskNode(Container* c, const Matrix& pw, uint32_t pwid);
@@ -111,12 +112,14 @@ private:
         bool scissor;
         bool hadScissor;
         Rectangle prevScissor;
+        int prevStencilRef;
     };
     struct TargetState {
         RenderTargetDesc target;
         bool hasScissor;
         Rectangle scissor;
         int stencilLevel;
+        int stencilRef;
         float viewOffset;
     };
     std::vector<MaskEntry> masks_;
@@ -126,6 +129,8 @@ private:
     bool hasScissor_ = false;
     Rectangle scissor_;
     int stencilLevel_ = 0;
+    int stencilRef_ = 0;   // stencil value drawn on (stencilLevel_, or one less inside an inverse mask)
+    void applyStencilTest();
     bool targetHasStencil_ = true;
     float viewOffset_ = 0;
     bool inFrame_ = false;

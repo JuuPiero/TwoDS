@@ -102,6 +102,10 @@ public:
     Rectangle cullArea;                // local-space area used for culling when hasCullArea
     bool hasCullArea = false;
     bool cullableChildren = true;
+    bool maskInverse_ = false;         // see setMask
+    // when this container is used as a stencil mask: texels with alpha >= this are inside
+    // (quantized to 1/32; Unity's SpriteMask.alphaCutoff)
+    float maskAlphaCutoff = 0.5f;
 
     // ------------------------------------------------------------------ children
     template <class T>
@@ -131,9 +135,12 @@ public:
     bool isInteractive() const { return eventMode == EventMode::Static || eventMode == EventMode::Dynamic; }
     // mask: a Graphics / Sprite (or any container) whose shape clips this one. A Graphics made
     // of one axis-aligned rectangle becomes a scissor rect, anything else a stencil mask
-    // (sprites: alpha >= 0.5 cut-out). The mask object is not drawn normally.
-    void setMask(Container* m);
+    // (sprites: alpha >= maskAlphaCutoff cut-out). The mask object is not drawn normally.
+    // inverse (pixi.js setMask({ mask, inverse: true })): draw only OUTSIDE the mask's shape
+    // (always a stencil mask; inverse masks do not nest inside other stencil masks).
+    void setMask(Container* m, bool inverse = false);
     Container* mask() const { return mask_; }
+    bool maskInverse() const { return maskInverse_; }
     // hit area in local space (owned: replaced / deleted with the container)
     void setHitArea(Shape* s);
     Shape* hitArea() const { return hitArea_; }

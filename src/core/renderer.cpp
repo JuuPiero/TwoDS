@@ -73,6 +73,7 @@ void Renderer::render(Container* container, const RenderOptions& o) {
     currentEye = o.eye;
     hasScissor_ = false;
     stencilLevel_ = 0;
+    stencilRef_ = 0;
     masks_.clear();
     viewOffset_ = 0;
     device->setScissor(nullptr);
@@ -138,7 +139,7 @@ void Renderer::renderNode(Container* c, const Matrix& pw, uint32_t pwid, float p
         renderFiltered(c);
     } else {
         Container* m = c->mask_;
-        if (m) pushMask(m);
+        if (m) pushMask(m, c->maskInverse_);
         renderContent(c);
         if (m) popMask(m);
     }
@@ -245,19 +246,28 @@ Rectangle Renderer::worldToTarget(const Rectangle& r) const {
     return Rectangle((r.x - v.x + viewOffset_) * sx, (r.y - v.y) * sy, r.width * sx, r.height * sy);
 }
 
-void Renderer::pushMask(Container* m) {
+void Renderer::applyStencilTest() {
+    device->setStencil(stencilLevel_ ? StencilMode::Test : StencilMode::Off, (uint8_t)stencilRef_);
+}
+
+void Renderer::pushMask(Container* m, bool inverse) {
     ctx.batcher.flush();
-    MaskEntry e{false, hasScissor_, scissor_};
+    MaskEntry e{false, hasScissor_, scissor_, stencilRef_};
     Rectangle r;
-    bool scissor = scissorRectOf(m, r);
+    bool scissor = !inverse && scissorRectOf(m, r);
     if (!scissor && !targetHasStencil_) {
-        // no stencil buffer: clip to the mask's bounds
+        // no stencil buffer: clip to the mask's bounds (an inverse mask is then ignored)
         r = m->getBounds();
-        scissor = true;
+        scissor = !inverse;
         static bool warned = false;
         if (!warned) {
             warned = true;
             log("TwoDS: stencil mask on a target without stencil, using its bounds as a scissor\n");
+        }
+        if (inverse) {
+            e.scissor = true;  // nothing to undo but the entry
+            masks_.push_back(e);
+            return;
         }
     }
     if (scissor) {
@@ -272,10 +282,13 @@ void Renderer::pushMask(Container* m) {
         device->setScissor(&scissor_);
         e.scissor = true;
     } else {
-        device->setStencil(StencilMode::WriteIncr, (uint8_t)stencilLevel_);
+        // the mask's shape: visible pixels (== ref) become ref + 1
+        device->setStencil(StencilMode::WriteIncr, (uint8_t)stencilRef_);
         drawMaskGeometry(m);
         stencilLevel_++;
-        device->setStencil(StencilMode::Test, (uint8_t)stencilLevel_);
+        // inside: draw on ref + 1; inverse: on the pixels the shape did not cover (still == ref)
+        if (!inverse) stencilRef_ = e.prevStencilRef + 1;
+        applyStencilTest();
     }
     masks_.push_back(e);
 }
@@ -290,16 +303,19 @@ void Renderer::popMask(Container* m) {
         scissor_ = e.prevScissor;
         device->setScissor(hasScissor_ ? &scissor_ : nullptr);
     } else {
-        device->setStencil(StencilMode::WriteDecr, (uint8_t)stencilLevel_);
+        // undo the shape's increment (its pixels are prevRef + 1)
+        device->setStencil(StencilMode::WriteDecr, (uint8_t)(e.prevStencilRef + 1));
         drawMaskGeometry(m);
         stencilLevel_--;
-        device->setStencil(stencilLevel_ ? StencilMode::Test : StencilMode::Off, (uint8_t)stencilLevel_);
+        stencilRef_ = e.prevStencilRef;
+        applyStencilTest();
     }
 }
 
 void Renderer::drawMaskGeometry(Container* m) {
     if (m->parent) m->parent->updateTransform();
     ctx.maskWriting = true;
+    ctx.maskAlphaRef = m->maskAlphaCutoff;
     const Matrix& pw = m->parent ? m->parent->worldTransform : Matrix::IDENTITY;
     uint32_t pid = m->parent ? m->parent->worldId_ : 1;
     renderMaskNode(m, pw, pid);
@@ -388,7 +404,7 @@ void Renderer::renderFiltered(Container* c) {
     int w = (int)area.width, h = (int)area.height;
 
     // 1. content -> render texture covering `area`
-    TargetState saved{target_, hasScissor_, scissor_, stencilLevel_, viewOffset_};
+    TargetState saved{target_, hasScissor_, scissor_, stencilLevel_, stencilRef_, viewOffset_};
     auto masksSaved = masks_.size();
     RenderTexture* input = acquireFilterTexture(w, h);
     RenderTargetDesc d;
@@ -400,6 +416,7 @@ void Renderer::renderFiltered(Container* c) {
         bindTarget(t);
         hasScissor_ = false;
         stencilLevel_ = 0;
+        stencilRef_ = 0;
         viewOffset_ = 0;
         device->setScissor(nullptr);
         device->setStencil(StencilMode::Off, 0);
@@ -411,15 +428,16 @@ void Renderer::renderFiltered(Container* c) {
         hasScissor_ = saved.hasScissor;
         scissor_ = saved.scissor;
         stencilLevel_ = saved.stencilLevel;
+        stencilRef_ = saved.stencilRef;
         viewOffset_ = saved.viewOffset;
         device->setScissor(hasScissor_ ? &scissor_ : nullptr);
-        device->setStencil(stencilLevel_ ? StencilMode::Test : StencilMode::Off, (uint8_t)stencilLevel_);
+        applyStencilTest();
         device->setViewOffset(viewOffset_);
     };
     // content is drawn at its world position (viewOffset handled by the final quad)
     enter(d);
     Container* m = c->mask_;
-    if (m) pushMask(m);
+    if (m) pushMask(m, c->maskInverse_);
     renderContent(c);
     if (m) popMask(m);
     ctx.batcher.flush();
@@ -483,7 +501,7 @@ namespace two {
 void Renderer::rebindTarget(const RenderTargetDesc& t) {
     bindTarget(t);
     device->setScissor(hasScissor_ ? &scissor_ : nullptr);
-    device->setStencil(stencilLevel_ ? StencilMode::Test : StencilMode::Off, (uint8_t)stencilLevel_);
+    applyStencilTest();
     device->setViewOffset(viewOffset_);
 }
 }  // namespace two

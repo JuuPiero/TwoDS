@@ -42,17 +42,22 @@ const CombinerProgram& programTintStraight() {
 }
 
 // Mask writes: only the alpha test matters (colors are masked off): texture alpha x vertex
-// alpha >= 0.5 passes (Graphics: alpha 1 everywhere; sprites: cut-out of their alpha).
-const CombinerProgram* RenderContext::maskProgram(TextureSource*) {
-    static CombinerProgram p = [] {
-        CombinerProgram q;
+// alpha >= alphaRef passes (Graphics: alpha 1 everywhere; sprites: cut-out of their alpha).
+// One program per 1/32 step of the reference (batch keys compare program pointers).
+const CombinerProgram* RenderContext::maskProgram(TextureSource*, float alphaRef) {
+    static CombinerProgram programs[33];
+    static bool made[33] = {};
+    int k = (int)(alphaRef * 32 + 0.5f);
+    k = k < 0 ? 0 : (k > 32 ? 32 : k);
+    if (!made[k]) {
+        CombinerProgram& q = programs[k];
         q.stageCount = 1;
         q.stages[0] = modulateTexturePrimary();
         q.alphaTest = true;
-        q.alphaRef = 0.5f;
-        return q;
-    }();
-    return &p;
+        q.alphaRef = k / 32.0f;
+        made[k] = true;
+    }
+    return &programs[k];
 }
 
 }  // namespace two

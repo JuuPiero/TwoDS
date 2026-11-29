@@ -146,7 +146,8 @@ void Container::destroy(const DestroyOptions& o) {
     delete this;
 }
 
-void Container::setMask(Container* m) {
+void Container::setMask(Container* m, bool inverse) {
+    maskInverse_ = m ? inverse : false;
     if (mask_ == m) return;
     if (mask_) mask_->maskUsers_--;
     mask_ = m;

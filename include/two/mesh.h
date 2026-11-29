@@ -14,6 +14,7 @@ public:
     std::vector<float> uvs;         // u, v in [0, 1] of the texture frame
     std::vector<uint16_t> indices;  // triangles (empty = 0, 1, 2, 3, ... as triangles)
     std::vector<uint32_t> colors;   // optional per-vertex 0xRRGGBB (multiplied by the tint)
+    std::vector<float> alphas;      // optional per-vertex alpha (multiplied by the world alpha)
     uint32_t version = 1;
     void update() { version++; }
     Bounds getLocalBounds() const;

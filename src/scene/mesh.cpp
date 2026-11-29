@@ -30,6 +30,7 @@ void Mesh::_render(RenderContext& ctx) {
     const Matrix& m = worldTransform;
     uint32_t base = packVertexColor(worldTint, worldAlpha);
     bool colors = g.colors.size() >= nv;
+    bool alphas = g.alphas.size() >= nv;
     bool hasUv = g.uvs.size() >= nv * 2;
     const TextureUvs& tu = texture_->uvs;
     // frame mapping: u, v in [0, 1] -> texture uvs (axis aligned fast path when not rotated)
@@ -52,7 +53,10 @@ void Mesh::_render(RenderContext& ctx) {
         } else {
             frameUv(tu, s, t, v[k].u, v[k].v);
         }
-        v[k].color = colors ? packVertexColor(multiplyColors(g.colors[k] & 0xFFFFFF, worldTint), worldAlpha) : base;
+        if (alphas)
+            v[k].color = packVertexColor(colors ? multiplyColors(g.colors[k] & 0xFFFFFF, worldTint) : worldTint, worldAlpha * g.alphas[k]);
+        else
+            v[k].color = colors ? packVertexColor(multiplyColors(g.colors[k] & 0xFFFFFF, worldTint), worldAlpha) : base;
     }
     if (g.indices.empty()) {
         for (uint32_t k = 0; k < ni; k++) idx[k] = (uint16_t)(b + k);
