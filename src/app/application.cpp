@@ -84,6 +84,7 @@ bool Application::step() {
     if (!aptMainLoop()) return false;
     hidScanInput();
     input.poll();
+    if (inputHook) inputHook(input);
     if (options.quitOnStart && input.justPressed(Key::Start)) return false;
     double t0 = nowMs();
     events.update(input.touching, input.touch.x, input.touch.y, t0);

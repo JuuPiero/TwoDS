@@ -40,6 +40,8 @@ public:
     ApplicationOptions options;
     // time spent in the last frame before presenting (update + render submission), ms
     float frameCpuMs = 0;
+    // called after the hardware input is read, before events: replays, tests, remapping
+    std::function<void(Input&)> inputHook;
 
     Application();
     ~Application();
