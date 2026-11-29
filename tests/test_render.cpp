@@ -272,6 +272,42 @@ TEST(render_masks_inverse_and_cutoff) {
     delete s;
 }
 
+TEST(render_masks_under_root_transform) {
+    // a stencil mask inside a root rendered with RenderOptions::transform keeps that transform
+    Fixture f;
+    TextureSource* s = makeSource(8, 8);
+    Texture t(s);
+    Container stage;
+    Container* c = stage.addChild(new Container());
+    Graphics* m = stage.addChild(new Graphics());
+    m->circle(10, 10, 5).fill(0xFFFFFF);
+    c->setMask(m);
+    c->addChild(new Sprite(&t));
+    Matrix view(2, 0, 0, 2, 100, 50);
+    for (int frame = 0; frame < 2; frame++) {
+        f.dev.reset();
+        f.r.beginFrame();
+        RenderOptions o;
+        o.transform = &view;
+        f.r.render(&stage, o);
+        f.r.endFrame();
+        // draws: mask write, sprite, mask erase; the mask's circle sits around (120, 70)
+        CHECK_EQ(f.dev.draws.size(), (size_t)3);
+        float minX = 1e9f, maxX = -1e9f;
+        for (const Vertex& v : f.dev.draws[0].vertices) {
+            minX = std::min(minX, v.x);
+            maxX = std::max(maxX, v.x);
+        }
+        CHECK_NEAR(minX, 110.0f, 0.5f);
+        CHECK_NEAR(maxX, 130.0f, 0.5f);
+        // the sprite after the mask still has the root transform
+        CHECK_NEAR(f.dev.draws[1].vertices[0].x, 100.0f, 1e-3f);
+        CHECK_NEAR(f.dev.draws[1].vertices[2].x, 116.0f, 1e-3f);
+    }
+    stage.destroyChildren();
+    delete s;
+}
+
 TEST(mesh_vertex_alphas) {
     Fixture f;
     TextureSource* s = makeSource(8, 8);

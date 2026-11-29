@@ -95,7 +95,10 @@ public:
 
     // ---- internals
     void renderNode(Container* c, const Matrix& pw, uint32_t pwid, float palpha, uint32_t ptint, BlendMode pblend);
-    static bool scissorRectOf(Container* mask, Rectangle& out);
+    bool scissorRectOf(Container* mask, Rectangle& out);
+    // makes c->worldTransform valid like Container::updateTransform, but the root being rendered
+    // gets the render's RenderOptions::transform (masks under a transformed root)
+    void updateUnderRoot(Container* c);
 
 private:
     void renderContent(Container* c);
@@ -136,6 +139,9 @@ private:
     bool inFrame_ = false;
     uint32_t rootWorldId_ = 0;
     Matrix rootMatrix_;
+    Container* renderRoot_ = nullptr;  // container of the current render() and its parent transform
+    Matrix renderRootMatrix_;
+    uint32_t renderRootId_ = 1;
 };
 
 // ---------------------------------------------------------------------------------------------

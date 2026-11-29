@@ -92,8 +92,23 @@ void Renderer::render(Container* container, const RenderOptions& o) {
         }
         rootId = rootWorldId_;
     }
+    renderRoot_ = container;
+    renderRootMatrix_ = m;
+    renderRootId_ = rootId;
     renderNode(container, m, rootId, 1.0f, 0xFFFFFF, BlendMode::Normal);
     ctx.batcher.flush();
+    renderRoot_ = nullptr;
+}
+
+void Renderer::updateUnderRoot(Container* c) {
+    if (c->parent) {
+        updateUnderRoot(c->parent);
+        c->_updateWorld(c->parent->worldTransform, c->parent->_worldId());
+    } else if (c == renderRoot_) {
+        c->_updateWorld(renderRootMatrix_, renderRootId_);
+    } else {
+        c->updateTransform();
+    }
 }
 
 void Renderer::renderNode(Container* c, const Matrix& pw, uint32_t pwid, float palpha, uint32_t ptint, BlendMode pblend) {
@@ -231,7 +246,7 @@ bool Renderer::scissorRectOf(Container* m, Rectangle& out) {
     if (!g) return false;
     Rectangle local;
     if (!g->isSingleRect(local)) return false;
-    m->updateTransform();
+    updateUnderRoot(m);
     const Matrix& w = m->worldTransform;
     if (!w.isAxisAligned()) return false;
     Bounds b;
@@ -313,7 +328,7 @@ void Renderer::popMask(Container* m) {
 }
 
 void Renderer::drawMaskGeometry(Container* m) {
-    if (m->parent) m->parent->updateTransform();
+    if (m->parent) updateUnderRoot(m->parent);
     ctx.maskWriting = true;
     ctx.maskAlphaRef = m->maskAlphaCutoff;
     const Matrix& pw = m->parent ? m->parent->worldTransform : Matrix::IDENTITY;
