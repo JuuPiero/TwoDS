@@ -34,3 +34,12 @@ run: $(OUT)
 
 clean:
 	rm -rf out
+
+# host micro-benchmark of the retained path (-O2 like the library)
+BENCH := out/bench.exe
+$(BENCH): bench/bench.cpp $(LIBSRC) $(wildcard ../include/two/*.h)
+	@mkdir -p out
+	$(HOSTCXX) -std=gnu++17 -O2 -I../include -I../src -I. -static -o $@ bench/bench.cpp $(LIBSRC)
+
+bench: $(BENCH)
+	./$(BENCH)

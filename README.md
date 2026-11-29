@@ -231,6 +231,12 @@ Coi các con số là **so sánh tương đối**; cần đo lại trên Old 3DS
 Nghĩa là ~3 µs/sprite có scene graph đầy đủ và ~0,8 µs/particle (theo tick của Citra). Với nhiều
 đối tượng giống nhau không cần sự kiện / con, dùng `ParticleContainer`.
 
+Benchmark trên máy tính (`make -C tests bench`, x86, -O2, 10000 đối tượng, chỉ đường CPU): sprite di
+chuyển 42 ns, sprite đứng yên 30 ns, particle 8 ns mỗi đối tượng. Các field của `Container` được
+xếp theo mức dùng (field mà vòng duyệt đọc cho mọi đối tượng nằm đầu, field hiếm dùng nằm cuối) để
+giảm số dòng cache 32 byte mà ARM11 phải nạp; việc sắp xếp lại này nhanh hơn ~12% trên x86, Citra
+không mô phỏng cache nên không thấy khác biệt.
+
 ## Giới hạn
 
 Phần cứng PICA200 không có fragment shader và chỉ có 3 unit texture, nên:

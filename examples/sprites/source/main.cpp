@@ -80,6 +80,23 @@ int main() {
     t3x->position.set(350, 20);
     t3x->scale.set(1.25f);
 
+    // ---- the same PNG uploaded in the 16-bit / 8-bit formats (TextureSourceOptions::format)
+    {
+        std::vector<uint8_t> file, rgba;
+        int w, h;
+        if (readFile(Assets::resolve("bunny.png"), file) && decodeImage(file.data(), file.size(), rgba, w, h)) {
+            const TextureFormat fmts[4] = {TextureFormat::RGBA4, TextureFormat::RGB565, TextureFormat::RGBA5551,
+                                           TextureFormat::LA8};
+            for (int i = 0; i < 4; i++) {
+                TextureSourceOptions o;
+                o.format = fmts[i];
+                Texture* tex = new Texture(TextureSource::fromPixels(rgba.data(), w, h, o));  // leaked on exit (demo)
+                Sprite* s = app.stage.addChild(new Sprite(tex));
+                s->position.set(4 + i * 30.0f, 160);
+            }
+        }
+    }
+
     // ---- hierarchy: a pivoted container with children orbiting
     Container* orbit = app.stage.addChild(new Container());
     orbit->position.set(300, 150);

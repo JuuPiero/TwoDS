@@ -125,3 +125,8 @@ host-tested (`tests/Makefile` compiles `src/{core,scene,text,filters,events,asse
   asked mid-traversal (culling) without disturbing world ids.
 - Removing many children: `removeChild` / `~Container` search from the end (bunnymark removes 7000
   sprites at once).
+- Performance experiments: `make -C tests bench` (host, ns per object). Reordering Container's
+  members (hot first) gave ~12% on x86, nothing in Citra (no cache model). Building the library with
+  -O3 gave ~9% fewer Citra ticks on the sprite path but bigger code (16 KB I-cache on the ARM11):
+  kept -O2 until it can be measured on hardware. Citra's tick cost is ~2.5 ticks per ARM
+  instruction (particle path estimate).

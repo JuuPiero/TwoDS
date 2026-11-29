@@ -47,6 +47,9 @@ public:
     Point skew;
     float rotation = 0;  // radians
 
+    // Data members are ordered for cache locality: what the render traversal touches for every
+    // object comes first (the ARM11 has 32-byte lines), rarely used fields last.
+
     // ------------------------------------------------------------------ display
     float alpha = 1;
     uint32_t tint = 0xFFFFFF;          // multiplied into children (pixi.js v8 group tint)
@@ -54,29 +57,38 @@ public:
     bool visible = true;
     bool renderable = true;
     bool cullable = false;             // skipped when its bounds are outside the view
-    bool cullableChildren = true;
     bool culled = false;               // set by Culler / the renderer's culling
     bool sortableChildren = false;     // children sorted by zIndex (stable) before rendering
     bool interactiveChildren = true;
     EventMode eventMode = EventMode::Passive;
     int32_t zIndex = 0;                // integer key: Pia sorting = layer * 65536 + order
-    std::string label;
-    Rectangle cullArea;                // local-space area used for culling when hasCullArea
-    bool hasCullArea = false;
     // stereo 3D: horizontal offset per eye in pixels at slider = 1 (added to the parent's)
     float depth3D = 0;
 
-    Container* parent = nullptr;
-    std::vector<Container*> children;
-    std::vector<Filter*> filters;      // not owned
-    std::function<void()> onRender;    // called before the container renders (pixi.js onRender)
-
     // ------------------------------------------------------------------ computed
-    Matrix localTransform;
     Matrix worldTransform;
     float worldAlpha = 1;
     uint32_t worldTint = 0xFFFFFF;
     BlendMode worldBlend = BlendMode::Normal;
+
+private:
+    uint16_t maskUsers_ = 0;
+    uint32_t tcache_[9];
+    uint32_t worldId_ = 0, parentWorldId_ = 0;
+    Container* mask_ = nullptr;
+
+public:
+    Container* parent = nullptr;
+    std::vector<Container*> children;
+    std::vector<Filter*> filters;      // not owned
+    std::function<void()> onRender;    // called before the container renders (pixi.js onRender)
+    Matrix localTransform;
+
+    // ------------------------------------------------------------------ rarely used
+    std::string label;
+    Rectangle cullArea;                // local-space area used for culling when hasCullArea
+    bool hasCullArea = false;
+    bool cullableChildren = true;
 
     // ------------------------------------------------------------------ children
     template <class T>
@@ -175,13 +187,9 @@ protected:
 
 private:
     void addBoundsRecursive(Bounds& b, const Matrix& m, bool includeSelfMask);
-    Container* mask_ = nullptr;
     Shape* hitArea_ = nullptr;
-    uint32_t tcache_[9];
     float cx_ = 1, sx_ = 0, cy_ = 0, sy_ = 1;
     float rotCache_ = 0, skewXCache_ = 0, skewYCache_ = 0;
-    uint32_t worldId_ = 0, parentWorldId_ = 0;
-    uint16_t maskUsers_ = 0;
     static uint32_t worldCounter_;
     friend class Renderer;
 };
