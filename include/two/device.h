@@ -146,6 +146,8 @@ public:
     virtual void present() {}
     // 3D slider (0 when stereo is off), for Application
     virtual float slider3D() const { return 0; }
+    // time the CPU waited for the GPU / vblank during the last presented frame (ms)
+    virtual float lastFrameWaitMs() const { return 0; }
 };
 
 // The device in use (set by Renderer): TextureSource destructors release their GPU objects

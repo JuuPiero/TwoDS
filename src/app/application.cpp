@@ -89,8 +89,12 @@ bool Application::step() {
     events.update(input.touching, input.touch.x, input.touch.y, t0);
     if (&Ticker::shared() != &ticker) Ticker::shared().update(t0);
     ticker.update(t0);
-    frameCpuMs = (float)(nowMs() - t0);
-    renderer.endFrame();  // presents (waits for the vertical blank)
+    double t1 = nowMs();
+    renderer.endFrame();  // submits and presents
+    // CPU work = update + render submission, minus the wait for the previous frame / vblank
+    // (Opengl3DS starts a frame lazily at its first draw and waits there)
+    frameCpuMs = (float)(t1 - t0) - device_->lastFrameWaitMs();
+    if (frameCpuMs < 0) frameCpuMs = 0;
     return running_;
 }
 

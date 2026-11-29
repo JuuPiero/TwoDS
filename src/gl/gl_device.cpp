@@ -119,6 +119,12 @@ public:
 
     float slider3D() const override { return gl3dsGet3DSlider(); }
 
+    float lastFrameWaitMs() const override {
+        gl3dsStats st;
+        gl3dsGetStats(&st);
+        return st.waitMs;
+    }
+
     void acquireStream(Vertex** v, uint32_t* vcap, uint16_t** idx, uint32_t* icap) override {
         unmapAll();
         cur_ = frame_ & 1;

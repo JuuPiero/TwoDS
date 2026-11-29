@@ -27,7 +27,7 @@ Container::~Container() {
         Container* p = parent;
         parent = nullptr;
         auto& v = p->children;
-        for (size_t i = 0; i < v.size(); i++)
+        for (size_t i = v.size(); i-- > 0;)  // usually the last child
             if (v[i] == this) {
                 v.erase(v.begin() + (long)i);
                 break;
@@ -51,7 +51,7 @@ Container* Container::addChildAt(Container* child, int index) {
 }
 
 Container* Container::removeChild(Container* child) {
-    for (size_t i = 0; i < children.size(); i++)
+    for (size_t i = children.size(); i-- > 0;)
         if (children[i] == child) return removeChildAt((int)i);
     return nullptr;
 }
