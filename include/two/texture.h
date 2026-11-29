@@ -57,6 +57,10 @@ public:
     uint32_t _gpuVersion = 0, _gpuStyle = 0;
     uint32_t _gpuHandle = 0;   // device object (GL texture name)
     void* _gpuData = nullptr;  // device private (render target framebuffer)
+    // device generation that owns _gpuHandle / _gpuData: a texture kept across Application lifetimes
+    // (the built-in font, an app switching libraries) re-uploads on the new device instead of
+    // binding a name of the destroyed GL context
+    uint32_t _gpuGen = 0;
 
     TextureSource();
     virtual ~TextureSource();

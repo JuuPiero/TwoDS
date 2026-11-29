@@ -67,6 +67,9 @@ GLenum glFunc(uint8_t f) {
 }
 }  // namespace
 
+// bumped by every GLDevice: TextureSource::_gpuGen tells which device created its GL objects
+static uint32_t g_deviceGeneration = 0;
+
 class GLDevice : public Device {
 public:
     explicit GLDevice(const RendererOptions& o) {
@@ -248,6 +251,7 @@ public:
     }
 
     void releaseTexture(TextureSource* s) override {
+        adopt(s);  // names of an older device died with its context: nothing to delete
         if (s->_gpuHandle) {
             GLuint n = s->_gpuHandle;
             if (boundTex_ == n) boundTex_ = 0;
@@ -301,6 +305,18 @@ private:
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, w);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, w);
         s->_gpuStyle = s->styleVersion;
+    }
+
+    // A texture whose GL objects belong to an older device (its context is gone): forget them, the
+    // pixels / native data upload again on this one.
+    void adopt(TextureSource* s) {
+        if (s->_gpuGen == gen_) return;
+        s->_gpuGen = gen_;
+        s->_gpuHandle = 0;
+        delete (RtData*)s->_gpuData;  // just the struct: its framebuffer names died with the old context
+        s->_gpuData = nullptr;
+        s->_gpuVersion = 0;
+        s->_gpuStyle = 0;
     }
 
     void upload(TextureSource* s) {
@@ -364,6 +380,7 @@ private:
     }
 
     RtData* ensureRenderTarget(TextureSource* s) {
+        adopt(s);
         if (!s->_gpuHandle || s->_gpuVersion != s->version) upload(s);
         RtData* rt = (RtData*)s->_gpuData;
         if (!rt) {
@@ -386,6 +403,7 @@ private:
     }
 
     void bindTexture(TextureSource* s) {
+        adopt(s);
         if (s->isRenderTarget) {
             if (!s->_gpuHandle) ensureRenderTarget(s);
         } else if (!s->_gpuHandle || s->_gpuVersion != s->version) {
@@ -479,6 +497,7 @@ private:
     RenderTargetDesc target_;
     float viewOffset_ = 0;
     GLuint boundTex_ = 0;
+    uint32_t gen_ = ++g_deviceGeneration;
     const CombinerProgram* prog_ = nullptr;
     uint32_t progVersion_ = 0;
     bool alphaTest_ = false;
