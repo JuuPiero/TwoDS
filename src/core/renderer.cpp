@@ -4,6 +4,7 @@
 #include <cstring>
 #include "two/graphics.h"
 #include "two/platform.h"
+#include "two/sprite.h"
 
 namespace two {
 
@@ -149,6 +150,52 @@ void Renderer::renderNode(Container* c, const Matrix& pw, uint32_t pwid, float p
     }
 }
 
+// A plain leaf Sprite (see Container::fastSprite_): the same result as renderNode + Sprite::_render
+// without virtual calls, the filter / mask / culling / stereo branches or the per-sprite vertex
+// cache (recomputing 4 corners is cheaper than validating and copying the cache, and keeps the
+// sprite's tail cache lines untouched).
+TWO_ALWAYS_INLINE void Renderer::renderSpriteFast(Sprite* s, const Matrix& pw, uint32_t pwid, bool pwIdentity, float palpha,
+                                       uint32_t ptint, BlendMode pblend) {
+    if (!s->visible) return;
+    s->_updateWorld(pw, pwid, pwIdentity);
+    if (!s->renderable) return;
+    float a = palpha * s->alpha;
+    if (a <= 0.0f) return;
+    s->worldAlpha = a;
+    uint32_t tint = s->tint == 0xFFFFFF ? ptint : multiplyColors(ptint, s->tint);
+    s->worldTint = tint;
+    BlendMode blend = s->blendMode == BlendMode::Inherit ? pblend : s->blendMode;
+    s->worldBlend = blend;
+    if (s->culled) {  // set by a Culler
+        ctx.stats.culled++;
+        return;
+    }
+    Texture* t = s->texture_;
+    ctx.stats.objects++;
+    if (!t->source) return;
+    if (s->roundPixels || roundPixels) {  // rare: the cached path rounds
+        s->Sprite::_render(ctx);
+        return;
+    }
+    float x0, y0, x1, y1;
+    s->localQuad(x0, y0, x1, y1);
+    const Matrix& m = s->worldTransform;
+    float xy[8];
+    if (m.b == 0.0f && m.c == 0.0f) {  // axis-aligned (no rotation / skew): half the multiplies
+        float l = m.a * x0 + m.tx, r = m.a * x1 + m.tx, tp = m.d * y0 + m.ty, bt = m.d * y1 + m.ty;
+        xy[0] = l; xy[1] = tp; xy[2] = r; xy[3] = tp;
+        xy[4] = r; xy[5] = bt; xy[6] = l; xy[7] = bt;
+    } else {
+        float ax0 = m.a * x0, ax1 = m.a * x1, by0 = m.b * x0, by1 = m.b * x1;
+        float cy0 = m.c * y0 + m.tx, cy1 = m.c * y1 + m.tx, dy0 = m.d * y0 + m.ty, dy1 = m.d * y1 + m.ty;
+        xy[0] = ax0 + cy0; xy[1] = by0 + dy0;
+        xy[2] = ax1 + cy0; xy[3] = by1 + dy0;
+        xy[4] = ax1 + cy1; xy[5] = by1 + dy1;
+        xy[6] = ax0 + cy1; xy[7] = by0 + dy1;
+    }
+    ctx.batcher.quad(ctx.state(t->source, blend), xy, t->uvs, packVertexColor(tint, a));
+}
+
 void Renderer::renderContent(Container* c) {
     if (c->_hasContent()) {
         c->_render(ctx);
@@ -161,8 +208,16 @@ void Renderer::renderContent(Container* c) {
     float a = c->worldAlpha;
     uint32_t tint = c->worldTint;
     BlendMode blend = c->worldBlend;
+    const bool identity = wt.a == 1.0f && wt.b == 0.0f && wt.c == 0.0f && wt.d == 1.0f && wt.tx == 0.0f && wt.ty == 0.0f;
     // index loop: children may not change during rendering, but stay safe if they grow
-    for (size_t i = 0; i < c->children.size(); i++) renderNode(c->children[i], wt, wid, a, tint, blend);
+    for (size_t i = 0; i < c->children.size(); i++) {
+        Container* ch = c->children[i];
+        if (ch->fastSprite_ && !ch->cullable && ch->mask_ == nullptr && ch->maskUsers_ == 0 && ch->depth3D == 0.0f &&
+            ch->children.empty() && ch->filters.empty() && !ch->onRender)
+            renderSpriteFast(static_cast<Sprite*>(ch), wt, wid, identity, a, tint, blend);
+        else
+            renderNode(ch, wt, wid, a, tint, blend);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

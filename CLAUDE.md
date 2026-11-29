@@ -125,7 +125,21 @@ host-tested (`tests/Makefile` compiles `src/{core,scene,text,filters,events,asse
   asked mid-traversal (culling) without disturbing world ids.
 - Removing many children: `removeChild` / `~Container` search from the end (bunnymark removes 7000
   sprites at once).
-- Performance experiments: `make -C tests bench` (host, ns per object). Reordering Container's
+- **Leaf-sprite fast path** (`Renderer::renderSpriteFast`, chosen in `renderContent`): a Sprite with
+  `fastSprite_` (set by the Sprite constructor) and no children / filters / mask / maskUsers /
+  cullable / depth3D / onRender is drawn inline: no virtual calls, no vertex cache (4 corners are
+  recomputed: cheaper than validating + copying the cache), axis-aligned corner shortcut.
+  `_updateWorld` compares the transform words branch-free; position-only changes update
+  `localTransform.tx/ty` without `composeLocal`; children of an identity parent copy the local
+  matrix. `_updateWorld`, `renderSpriteFast`, `Batcher::reserve/quad` are `TWO_ALWAYS_INLINE`
+  (math.h): GCC -O2 kept them out of line and calls were a large part of the per-sprite cost
+  (25.9 → 15.3 ms for 8000 bunnies in Citra). A Sprite subclass overriding `_render()` must clear
+  `fastSprite_`. Test: `fast_sprite_path_matches_generic_path` (vertices vs `_worldVertices()`).
+- citro2d comparison: `bench/citro2d_bunnymark` (same simulation / tint / CPU-time definition, its
+  own devkitPro Makefile). Citra slope per object: citro2d 1.56 µs, Sprite 1.86 µs, particles
+  0.8 µs. Run it and the TwoDS bunnymark on the same Citra copy when comparing.
+- Performance experiments: `make -C tests bench` (host, ns per object; noisy when the machine is
+  busy — Citra ticks are deterministic, prefer them for A/B of instruction counts). Reordering Container's
   members (hot first) gave ~12% on x86, nothing in Citra (no cache model). Building the library with
   -O3 gave ~9% fewer Citra ticks on the sprite path but bigger code (16 KB I-cache on the ARM11):
   kept -O2 until it can be measured on hardware. Citra's tick cost is ~2.5 ticks per ARM

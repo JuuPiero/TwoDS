@@ -78,3 +78,5 @@ screenshots/*.log
 
 # example romfs folders are generated from assets/ (examples/common.mk)
 examples/*/romfs/
+bench/*/romfs/
+*.map

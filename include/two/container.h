@@ -71,6 +71,12 @@ public:
     uint32_t worldTint = 0xFFFFFF;
     BlendMode worldBlend = BlendMode::Normal;
 
+protected:
+    // Set by Sprite: the renderer draws it inline (no virtual calls, no vertex cache) when it is a
+    // plain leaf (no children, filters, mask, culling, onRender, depth3D). A Sprite subclass that
+    // overrides _render() must set it to false.
+    bool fastSprite_ = false;
+
 private:
     uint16_t maskUsers_ = 0;
     uint32_t tcache_[9];
@@ -78,11 +84,18 @@ private:
     Container* mask_ = nullptr;
 
 public:
-    Container* parent = nullptr;
     std::vector<Container*> children;
     std::vector<Filter*> filters;      // not owned
     std::function<void()> onRender;    // called before the container renders (pixi.js onRender)
     Matrix localTransform;
+
+private:
+    // composeLocal() inputs: kept next to the transform cache (touched whenever an object moves)
+    float cx_ = 1, sx_ = 0, cy_ = 0, sy_ = 1;
+    float rotCache_ = 0, skewXCache_ = 0, skewYCache_ = 0;
+
+public:
+    Container* parent = nullptr;
 
     // ------------------------------------------------------------------ rarely used
     std::string label;
@@ -157,14 +170,28 @@ public:
 
     // ------------------------------------------------------------------ internals (renderer)
     // Recomputes local / world matrices from the parent's world matrix if anything changed.
-    inline void _updateWorld(const Matrix& parentWorld, uint32_t parentWorldId) {
+    // parentIsIdentity: the caller knows parentWorld is the identity (world = local, no multiply).
+    TWO_ALWAYS_INLINE void _updateWorld(const Matrix& parentWorld, uint32_t parentWorldId, bool parentIsIdentity = false) {
+        // bit compare of position, scale, pivot, skew, rotation against the cache (branch-free)
         const uint32_t* cur = reinterpret_cast<const uint32_t*>(&position);
-        bool localChanged = false;
-        for (int i = 0; i < 9; i++)
-            if (cur[i] != tcache_[i]) { localChanged = true; break; }
-        if (localChanged) composeLocal();
-        if (localChanged || parentWorldId != parentWorldId_) {
-            Matrix::multiply(parentWorld, localTransform, worldTransform);
+        uint32_t posDiff = (cur[0] ^ tcache_[0]) | (cur[1] ^ tcache_[1]);
+        uint32_t restDiff = (cur[2] ^ tcache_[2]) | (cur[3] ^ tcache_[3]) | (cur[4] ^ tcache_[4]) |
+                            (cur[5] ^ tcache_[5]) | (cur[6] ^ tcache_[6]) | (cur[7] ^ tcache_[7]) |
+                            (cur[8] ^ tcache_[8]);
+        if (restDiff) {
+            composeLocal();
+        } else if (posDiff) {  // only moved (the common case): the linear part stays
+            tcache_[0] = cur[0];
+            tcache_[1] = cur[1];
+            Matrix& lt = localTransform;
+            lt.tx = position.x - (pivot.x * lt.a + pivot.y * lt.c);
+            lt.ty = position.y - (pivot.x * lt.b + pivot.y * lt.d);
+        }
+        if ((posDiff | restDiff) || parentWorldId != parentWorldId_) {
+            if (parentIsIdentity)
+                worldTransform = localTransform;
+            else
+                Matrix::multiply(parentWorld, localTransform, worldTransform);
             parentWorldId_ = parentWorldId;
             worldId_ = nextWorldId();
         }
@@ -188,8 +215,6 @@ protected:
 private:
     void addBoundsRecursive(Bounds& b, const Matrix& m, bool includeSelfMask);
     Shape* hitArea_ = nullptr;
-    float cx_ = 1, sx_ = 0, cy_ = 0, sy_ = 1;
-    float rotCache_ = 0, skewXCache_ = 0, skewYCache_ = 0;
     static uint32_t worldCounter_;
     friend class Renderer;
 };

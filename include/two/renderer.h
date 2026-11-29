@@ -98,6 +98,8 @@ public:
 
 private:
     void renderContent(Container* c);
+    TWO_ALWAYS_INLINE void renderSpriteFast(class Sprite* s, const Matrix& pw, uint32_t pwid, bool pwIdentity, float palpha, uint32_t ptint,
+                                 BlendMode pblend);
     void renderFiltered(Container* c);
     void pushMask(Container* m);
     void popMask(Container* m);

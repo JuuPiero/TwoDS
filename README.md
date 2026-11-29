@@ -205,7 +205,11 @@ lùi sau). Mỗi lớp có độ sâu riêng làm ngắt batch hai lần (đầu
   VBO/IBO luân phiên theo frame, map một lần mỗi frame bằng `glMapBufferRange`
   (persistent + unsynchronized, extension mới của Opengl3DS). Đầy giữa frame → orphan buffer.
 - Trạng thái GL được cache (texture, blend, combiner, mask màu, stencil, scissor, con trỏ đỉnh).
-- Sprite đứng yên không tính lại đỉnh (cache theo id ma trận thế giới).
+- **Đường nhanh cho sprite lá**: một `Sprite` không có con, filter, mask, culling, `onRender` hay
+  `depth3D` được renderer vẽ inline (không gọi hàm ảo, không qua các nhánh mask / filter / stereo).
+  Object chỉ di chuyển (không đổi xoay / scale / pivot / skew) chỉ tính lại phần dịch chuyển của ma
+  trận; con của container có ma trận đơn vị không cần nhân ma trận; sprite không xoay tính 4 góc với
+  nửa số phép nhân. Lớp con của `Sprite` tự override `_render()` phải đặt `fastSprite_ = false`.
 - **Không cấp phát bộ nhớ mỗi frame** trên đường giữ lại (unit test `no_allocations_per_frame`
   đếm `operator new`): sprite di chuyển, sắp xếp lại, culling, Graphics, particle, mask, filter.
 - `renderer.lastFrame`: `drawCalls`, `vertices`, `quads`, `objects`, `culled`, `breaksTexture/
@@ -219,17 +223,34 @@ Coi các con số là **so sánh tương đối**; cần đo lại trên Old 3DS
 
 | Chế độ | Số thỏ | FPS (Citra) | CPU / frame | Lệnh vẽ (cả 2 màn) |
 |---|---|---|---|---|
-| Sprite (scene graph) | 1000 | 59.8 | 3.6 ms | 3 |
-| Sprite | 2000 | 59.8 | 6.7 ms | 3 |
-| Sprite | 4000 | 59.8 | 12.9 ms | 3 |
-| Sprite | 8000 | 29.9 | 25.4 ms | 3 |
+| Sprite (scene graph) | 1000 | 59.8 | 2.3 ms | 3 |
+| Sprite | 2000 | 59.8 | 4.2 ms | 3 |
+| Sprite | 4000 | 59.8 | 7.9 ms | 3 |
+| Sprite | 8000 | 59.8 | 15.3 ms | 3 |
 | ParticleContainer | 1000 | 59.8 | 1.3 ms | 3 |
 | ParticleContainer | 4000 | 59.8 | 3.7 ms | 3 |
 | ParticleContainer | 8000 | 59.8 | 6.9 ms | 3 |
 | ParticleContainer | 16000 | 59.8 | 13.2 ms | 3 |
 
-Nghĩa là ~3 µs/sprite có scene graph đầy đủ và ~0,8 µs/particle (theo tick của Citra). Với nhiều
-đối tượng giống nhau không cần sự kiện / con, dùng `ParticleContainer`.
+Nghĩa là ~1,9 µs/sprite có scene graph đầy đủ (trước khi có đường nhanh cho sprite lá: ~3,2 µs,
+8000 sprite chỉ 30 FPS) và ~0,8 µs/particle (theo tick của Citra). Với nhiều đối tượng giống nhau
+không cần sự kiện / con, dùng `ParticleContainer`.
+
+**So với citro2d** (`bench/citro2d_bunnymark`: cùng mô phỏng, cùng tint, `C2D_DrawImageAt`, cùng
+cách đo CPU trừ thời gian chờ; chạy trên cùng bản Citra):
+
+| Số thỏ | citro2d | TwoDS Sprite | TwoDS ParticleContainer |
+|---|---|---|---|
+| 1000 | 1.60 ms | 2.31 ms | 1.30 ms |
+| 4000 | 6.27 ms | 7.89 ms | 3.69 ms |
+| 8000 | 12.49 ms | 15.30 ms | 6.85 ms |
+| 16000 | 24.95 ms (30 FPS) | — | 13.14 ms (60 FPS) |
+
+Phần tăng theo số đối tượng: citro2d ~1,56 µs, TwoDS Sprite ~1,86 µs (scene graph, tint / alpha /
+blend kế thừa, sự kiện), ParticleContainer ~0,8 µs (nhanh gấp đôi citro2d). Mỗi quad của TwoDS là
+4 đỉnh 20 byte + 6 index (92 byte), citro2d ghi 6 đỉnh 32 byte (192 byte) — trên máy thật, nơi băng
+thông bộ nhớ có giá, phần này có lợi cho TwoDS hơn những gì Citra cho thấy (Citra không mô phỏng
+cache / bộ nhớ). Build bench: `make -C bench/citro2d_bunnymark`.
 
 Benchmark trên máy tính (`make -C tests bench`, x86, -O2, 10000 đối tượng, chỉ đường CPU): sprite di
 chuyển 42 ns, sprite đứng yên 30 ns, particle 8 ns mỗi đối tượng. Các field của `Container` được

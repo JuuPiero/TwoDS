@@ -17,6 +17,7 @@ Sprite::Sprite() : Sprite(Texture::EMPTY()) {}
 Sprite::Sprite(Texture* t) {
     texture_ = t ? t : Texture::EMPTY();
     anchor = texture_->defaultAnchor;
+    fastSprite_ = true;
 }
 
 Sprite* Sprite::from(const std::string& path) { return new Sprite(Texture::from(path)); }
@@ -24,22 +25,6 @@ Sprite* Sprite::from(const std::string& path) { return new Sprite(Texture::from(
 void Sprite::setTexture(Texture* t) {
     if (!t) t = Texture::EMPTY();
     texture_ = t;
-}
-
-void Sprite::localQuad(float& x0, float& y0, float& x1, float& y1) const {
-    const Texture* t = texture_;
-    float ow = t->orig.width, oh = t->orig.height;
-    if (t->hasTrim) {
-        x0 = t->trim.x - anchor.x * ow;
-        y0 = t->trim.y - anchor.y * oh;
-        x1 = x0 + t->trim.width;
-        y1 = y0 + t->trim.height;
-    } else {
-        x0 = -anchor.x * ow;
-        y0 = -anchor.y * oh;
-        x1 = x0 + ow;
-        y1 = y0 + oh;
-    }
 }
 
 const float* Sprite::_worldVertices() {

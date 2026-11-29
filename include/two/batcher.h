@@ -25,7 +25,9 @@ public:
 
     // Space for nv vertices and ni indices drawn with state s. Index values written by the caller
     // must add *base (the first vertex's index inside the current batch).
-    inline Vertex* reserve(const DrawState& s, uint32_t nv, uint32_t ni, uint16_t** idx, uint16_t* base) {
+    // (always inlined: the per-sprite cost is dominated by this call otherwise; the rare paths
+    // changeState / makeRoom stay out of line)
+    TWO_ALWAYS_INLINE Vertex* reserve(const DrawState& s, uint32_t nv, uint32_t ni, uint16_t** idx, uint16_t* base) {
         if (!open_ || s != cur_) changeState(s);
         if (vn_ + nv > vcap_ || in_ + ni > icap_ || vn_ - bv0_ + nv > 65536u) makeRoom(nv, ni);
         *base = (uint16_t)(vn_ - bv0_);
@@ -37,7 +39,7 @@ public:
     }
 
     // One textured quad: corners xy[0..7] (top-left, top-right, bottom-right, bottom-left).
-    inline void quad(const DrawState& s, const float* xy, const TextureUvs& uv, uint32_t color) {
+    TWO_ALWAYS_INLINE void quad(const DrawState& s, const float* xy, const TextureUvs& uv, uint32_t color) {
         uint16_t* idx;
         uint16_t b;
         Vertex* v = reserve(s, 4, 6, &idx, &b);
@@ -63,7 +65,7 @@ public:
     const DrawState& state() const { return cur_; }
 
 private:
-    void changeState(const DrawState& s) {
+    TWO_NOINLINE void changeState(const DrawState& s) {
         if (open_ && in_ > bi0_) {
             BreakReason why = s.texture != cur_.texture ? BreakReason::Texture : BreakReason::Blend;
             submit(why);
@@ -73,7 +75,7 @@ private:
         bv0_ = vn_;
         bi0_ = in_;
     }
-    void makeRoom(uint32_t nv, uint32_t ni) {
+    TWO_NOINLINE void makeRoom(uint32_t nv, uint32_t ni) {
         if (in_ > bi0_) submit(BreakReason::Full);
         if (vn_ + nv > vcap_ || in_ + ni > icap_) {
             device->acquireStream(&vb_, &vcap_, &ib_, &icap_);

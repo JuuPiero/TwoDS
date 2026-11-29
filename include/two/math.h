@@ -4,6 +4,16 @@
 #include <cstdint>
 #include <vector>
 
+// Hot per-object paths (renderer traversal, batcher) are forced inline: GCC's -O2 heuristics keep
+// them out of line, and on the ARM11 the call overhead is a large part of a sprite's cost.
+#if defined(__GNUC__)
+#define TWO_ALWAYS_INLINE inline __attribute__((always_inline))
+#define TWO_NOINLINE __attribute__((noinline))
+#else
+#define TWO_ALWAYS_INLINE inline
+#define TWO_NOINLINE
+#endif
+
 namespace two {
 
 constexpr float PI = 3.14159265358979323846f;

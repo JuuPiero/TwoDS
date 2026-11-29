@@ -344,3 +344,80 @@ TEST(tiling_and_particles) {
     delete pot;
     delete npot;
 }
+
+// The renderer's inline path for plain leaf sprites must produce exactly the vertices of the
+// generic path (Sprite::_worldVertices): rotated / scaled / skewed parents and sprites, anchors,
+// trimmed frames, sprites that only moved since the last frame, and an identity parent.
+TEST(fast_sprite_path_matches_generic_path) {
+    Fixture f;
+    TextureSource* s = makeSource(64, 64);
+    Texture plain(s, Rectangle(0, 0, 20, 30));
+    Rectangle trim(3, 4, 10, 12);
+    Texture trimmed(s, Rectangle(20, 0, 10, 12), Rectangle(0, 0, 16, 20), &trim, 0);
+    Container stage;
+    Container* identityLayer = stage.addChild(new Container());
+    Container* turned = stage.addChild(new Container());
+    turned->position.set(100, 50);
+    turned->rotation = 0.6f;
+    turned->scale.set(1.5f, -0.75f);
+    turned->skew.set(0.1f, -0.2f);
+    turned->pivot.set(5, 7);
+    std::vector<Sprite*> sprites;
+    for (int i = 0; i < 12; i++) {
+        Container* parent = i < 6 ? identityLayer : turned;
+        Sprite* sp = parent->addChild(new Sprite(i & 1 ? &trimmed : &plain));
+        sp->position.set(10.0f * i + 0.25f, 7.0f * i - 3);
+        sp->anchor.set(0.5f, i & 2 ? 1.0f : 0.25f);
+        if (i % 3 == 1) sp->rotation = 0.3f * i;
+        if (i % 3 == 2) sp->scale.set(-1.25f, 2);
+        if (i == 5 || i == 11) sp->pivot.set(2, -3);
+        sprites.push_back(sp);
+    }
+    for (int frame = 0; frame < 3; frame++) {
+        if (frame == 1)  // only moved: the position-only update path
+            for (Sprite* sp : sprites) sp->position.set(sp->x + 3.5f, sp->y - 1.25f);
+        if (frame == 2) turned->rotation = -0.4f;  // parent changed: world recomputed
+        RenderStats st = f.frame(&stage);
+        CHECK_EQ(st.drawCalls, 1);
+        CHECK_EQ(st.quads, 12);
+        const std::vector<Vertex>& v = f.dev.draws[0].vertices;
+        for (int i = 0; i < 12; i++) {
+            const float* ref = sprites[i]->_worldVertices();
+            for (int k = 0; k < 4; k++) {
+                CHECK_NEAR(v[i * 4 + k].x, ref[k * 2], 1e-4f);
+                CHECK_NEAR(v[i * 4 + k].y, ref[k * 2 + 1], 1e-4f);
+            }
+        }
+        // a world transform equal to the full recomputation from scratch
+        Matrix lt, wt;
+        Sprite* probe = sprites[9];
+        float c = std::cos(probe->rotation), sn = std::sin(probe->rotation);
+        lt.a = c * probe->scale.x; lt.b = sn * probe->scale.x;
+        lt.c = -sn * probe->scale.y; lt.d = c * probe->scale.y;
+        lt.tx = probe->x - (probe->pivot.x * lt.a + probe->pivot.y * lt.c);
+        lt.ty = probe->y - (probe->pivot.x * lt.b + probe->pivot.y * lt.d);
+        Matrix::multiply(turned->worldTransform, lt, wt);
+        CHECK_NEAR(probe->worldTransform.tx, wt.tx, 1e-3f);
+        CHECK_NEAR(probe->worldTransform.ty, wt.ty, 1e-3f);
+        CHECK_NEAR(probe->worldTransform.a, wt.a, 1e-5f);
+        CHECK_NEAR(probe->worldTransform.c, wt.c, 1e-5f);
+    }
+    // a sprite leaving the fast path (onRender) draws the same quad
+    float before[8];
+    RenderStats st0 = f.frame(&stage);
+    (void)st0;
+    for (int k = 0; k < 4; k++) {
+        before[k * 2] = f.dev.draws[0].vertices[7 * 4 + k].x;
+        before[k * 2 + 1] = f.dev.draws[0].vertices[7 * 4 + k].y;
+    }
+    int calls = 0;
+    sprites[7]->onRender = [&] { calls++; };
+    f.frame(&stage);
+    CHECK_EQ(calls, 1);
+    for (int k = 0; k < 4; k++) {
+        CHECK_NEAR(f.dev.draws[0].vertices[7 * 4 + k].x, before[k * 2], 1e-4f);
+        CHECK_NEAR(f.dev.draws[0].vertices[7 * 4 + k].y, before[k * 2 + 1], 1e-4f);
+    }
+    stage.destroyChildren();
+    delete s;
+}
