@@ -346,6 +346,8 @@ int main(int argc, char** argv) {
         }
         writePng(dir + "/sheet.png", atlas.w, atlas.h, atlas.bytes());
         writeText(dir + "/sheet.json", sheetJson(frames, "sheet.png", 128, 128));
+        // the same frames on the tex3ds version of the atlas (examples convert sheet.png to sheet.t3x)
+        writeText(dir + "/sheet_t3x.json", sheetJson(frames, "sheet.t3x", 128, 128));
     }
     // ---- tiles
     {

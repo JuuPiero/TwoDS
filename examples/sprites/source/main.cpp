@@ -80,6 +80,20 @@ int main() {
     t3x->position.set(350, 20);
     t3x->scale.set(1.25f);
 
+    // ---- the same spritesheet on a t3x atlas (tex3ds, PICA order: uvs flipped by TextureSource::flipV)
+    Spritesheet* sheetT3x = Assets::load<Spritesheet>("sheet_t3x.json");
+    Sprite* arrowT3x = app.stage.addChild(new Sprite(sheetT3x->get("arrow.png")));  // rotated frame
+    arrowT3x->position.set(350, 100);
+    AnimatedSprite* coinT3x = app.stage.addChild(new AnimatedSprite(sheetT3x->animation("coin")));
+    coinT3x->animationSpeed = 0.2f;
+    coinT3x->anchor.set(0.5f);
+    coinT3x->scale.set(1.5f);
+    coinT3x->position.set(382, 150);
+    coinT3x->play();
+    Sprite* gemT3x = app.stage.addChild(new Sprite(sheetT3x->get("gem.png")));  // trimmed frame
+    gemT3x->anchor.set(0.5f);
+    gemT3x->position.set(355, 150);
+
     // ---- the same PNG uploaded in the 16-bit / 8-bit formats (TextureSourceOptions::format)
     {
         std::vector<uint8_t> file, rgba;

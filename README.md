@@ -257,6 +257,7 @@ Phần cứng PICA200 không có fragment shader và chỉ có 3 unit texture, n
   hoặc ảnh NPOT, ô được cắt trên CPU (một quad mỗi ô, tối đa 4096) và **không hỗ trợ `tileRotation`**.
 - `Text` raster trên CPU (vài ms mỗi lần đổi chữ trên Citra); chữ đổi mỗi frame nên dùng `BitmapText`.
 - Một con trỏ (màn cảm ứng điện trở); không có chuột / bàn phím; `cursor` không có ý nghĩa.
+  `EventMode::Dynamic` hoạt động như `Static` (không có sự kiện move giả lập theo ticker).
 - `Assets` đồng bộ; không có video, GIF, SVG, HTMLText, compressed texture ngoài ETC1/t3x.
 - Chưa kiểm tra trên máy 3DS thật: mọi ảnh / số đo là từ Citra (xem [Kiểm thử](#kiểm-thử)).
 
@@ -264,7 +265,7 @@ Phần cứng PICA200 không có fragment shader và chỉ có 3 unit texture, n
 
 | Ví dụ | Nội dung | Ảnh |
 |---|---|---|
-| `sprites` | Sprite (anchor, tint, alpha, xoay), 7 blend mode trên nền sọc, spritesheet: AnimatedSprite, frame trim (`getBounds` vẽ khung), frame xoay (mũi tên phải chỉ sang phải), texture t3x, xoay quanh pivot, `zIndex`; màn dưới BitmapText thống kê | `screenshots/sprites.png` |
+| `sprites` | Sprite (anchor, tint, alpha, xoay), 7 blend mode trên nền sọc, spritesheet: AnimatedSprite, frame trim (`getBounds` vẽ khung), frame xoay (mũi tên phải chỉ sang phải), texture t3x và spritesheet trên atlas t3x, ảnh PNG tải lên dạng RGBA4 / RGB565 / RGBA5551 / LA8, xoay quanh pivot, `zIndex`; màn dưới BitmapText thống kê | `screenshots/sprites.png` |
 | `bunnymark` | Thỏ nảy: Sprite vs ParticleContainer, đo tự động nhiều mức, `PerfHud`; A/B thêm/bớt, Y đổi chế độ, chạm để thêm | `screenshots/bunnymark.png` |
 | `graphics` | Mọi hình, lỗ, đường cong, join / cap / alignment, nét trong suốt, texture fill; MeshPlane uốn, MeshRope, TilingSprite (lặp phần cứng + ô CPU), NineSliceSprite | `screenshots/graphics.png` |
 | `text` | Text TTF (viền, bóng, tiếng Việt, xuống dòng + 4 kiểu căn, letter spacing, chữ xoay), BitmapText (8×8, BMFont, `BitmapFont::install` có viền) | `screenshots/text.png` |
