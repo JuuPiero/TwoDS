@@ -124,6 +124,7 @@ public:
     virtual void setHeight(float h);
     void setSize(float w, float h) { setWidth(w); setHeight(h); }
     Point toGlobal(Point p);
+    Point getGlobalPosition() { return toGlobal(Point(0, 0)); }
     Point toLocal(Point p, Container* from = nullptr);
     // makes worldTransform valid (walks up the parents)
     void updateTransform();

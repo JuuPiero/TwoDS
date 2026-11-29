@@ -39,7 +39,7 @@ public:
 struct RendererOptions {
     uint32_t maxVertices = 65536;   // per stream buffer (x2, double-buffered); 20 bytes each
     uint32_t maxIndices = 98304;    // per stream buffer (x2); 2 bytes each
-    bool roundPixels = false;
+    bool roundPixels = false;       // round sprite vertices to whole pixels (also per object: roundPixels)
 };
 
 struct RenderOptions {

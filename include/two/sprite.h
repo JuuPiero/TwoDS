@@ -44,6 +44,7 @@ protected:
     uint32_t vertWorldId_ = 0, vertTexId_ = 0;
     const Texture* vertTex_ = nullptr;
     float vertAnchorX_ = -1, vertAnchorY_ = -1;
+    bool roundAll_ = false;  // renderer.roundPixels seen at the last render
 };
 
 // pixi.js FrameObject

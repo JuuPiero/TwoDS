@@ -21,7 +21,6 @@ struct ApplicationOptions {
     bool bottomScreen = true;   // false: leave the bottom screen to a libctru console
     bool stereo = false;        // top screen 3D (Container::depth3D layers)
     bool antialias = false;     // 2x2 supersampling of the top screen
-    bool vsync = true;
     bool clearBeforeRender = true;
     RendererOptions renderer;
     bool quitOnStart = true;    // START ends run()

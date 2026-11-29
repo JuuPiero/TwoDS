@@ -54,7 +54,7 @@ const float* Sprite::_worldVertices() {
         verts_[2] = ax1 + cy0; verts_[3] = by1 + dy0;
         verts_[4] = ax1 + cy1; verts_[5] = by1 + dy1;
         verts_[6] = ax0 + cy1; verts_[7] = by0 + dy1;
-        if (roundPixels)
+        if (roundPixels || roundAll_)
             for (int i = 0; i < 8; i++) verts_[i] = roundf_(verts_[i]);
         vertWorldId_ = _worldId();
         vertTex_ = texture_;
@@ -68,6 +68,10 @@ const float* Sprite::_worldVertices() {
 void Sprite::_render(RenderContext& ctx) {
     Texture* t = texture_;
     if (!t->source) return;
+    if (ctx.renderer->roundPixels != roundAll_) {
+        roundAll_ = ctx.renderer->roundPixels;
+        vertWorldId_ = 0;
+    }
     const float* v = _worldVertices();
     ctx.batcher.quad(ctx.state(t->source, worldBlend), v, t->uvs, packVertexColor(worldTint, worldAlpha));
 }
