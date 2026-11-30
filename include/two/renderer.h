@@ -34,6 +34,12 @@ public:
         }
         return s;
     }
+    // ... drawn with an object's GPU program (Container::shader), except while writing masks
+    inline DrawState state(TextureSource* tex, BlendMode blend, const ShaderBinding* shader) const {
+        DrawState s = state(tex, blend);
+        if (!maskWriting) s.shader = shader;
+        return s;
+    }
     static const CombinerProgram* maskProgram(TextureSource* tex, float alphaRef = 0.5f);
 };
 

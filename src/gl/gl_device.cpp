@@ -118,7 +118,10 @@ public:
 
     void endFrame() override { unmapAll(); }
 
-    void present() override { gl3dsSwapBuffers(); }
+    void present() override {
+        if (shaderOn_) endShader();  // other GL users (ThreeDS) expect the fixed pipeline
+        gl3dsSwapBuffers();
+    }
 
     float slider3D() const override { return gl3dsGet3DSlider(); }
 
@@ -159,6 +162,11 @@ public:
     void draw(const DrawState& s, uint32_t baseVertex, uint32_t vertexCount, uint32_t firstIndex, uint32_t indexCount) override {
         if (!mapped_ || !s.texture || !indexCount) return;
         bindTexture(s.texture);
+        if (s.shader && s.shader->program) {
+            drawShader(*s.shader, s, baseVertex, vertexCount, firstIndex, indexCount);
+            return;
+        }
+        if (shaderOn_) endShader();
         const CombinerProgram* prog = s.program;
         if (!prog) prog = s.texture->premultipliedAlpha ? &programTintPremultiplied() : &programTintStraight();
         applyProgram(prog);
@@ -271,6 +279,63 @@ public:
 
 private:
     bool targetHasStencil() const { return !target_.texture || target_.texture->rtStencil; }
+
+    // ShaderBinding draws: the program's attributes over the same stream, `pia_proj` = the
+    // projection of loadProjection (column-major, GL convention: GLSL programs take it as is)
+    void drawShader(const ShaderBinding& sb, const DrawState& s, uint32_t baseVertex, uint32_t vertexCount, uint32_t firstIndex, uint32_t indexCount) {
+        GLuint p = (GLuint)sb.program;
+        if (sb.aPos == -2) {
+            sb.aPos = glGetAttribLocation(p, "pia_pos");
+            sb.aUv = glGetAttribLocation(p, "pia_texcoord");
+            sb.aColor = glGetAttribLocation(p, "pia_color");
+            sb.uProj = glGetUniformLocation(p, "pia_proj");
+        }
+        glUseProgram(p);
+        shaderOn_ = true;
+        prog_ = nullptr;  // the program's fragment part owns the combiners
+        if (alphaTest_) {
+            glDisable(GL_ALPHA_TEST);
+            alphaTest_ = false;
+        }
+        if (sb.uProj >= 0) {
+            const Rectangle& v = target_.view;
+            float l = v.x - viewOffset_, r = v.x + v.width - viewOffset_;
+            float b = target_.texture ? v.y : v.y + v.height, t = target_.texture ? v.y + v.height : v.y;
+            float m[16] = {2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, -1, 0, -(r + l) / (r - l), -(t + b) / (t - b), 0, 1};
+            glUniformMatrix4fv(sb.uProj, 1, GL_FALSE, m);
+        }
+        if (sb.apply) sb.apply(sb, sb.user);
+        bindTexture(s.texture);  // an extra texture's first upload goes through unit 0
+        applyBlend(s.blend);
+        applyColorMask(s.colorMask);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo_[cur_]);
+        const uintptr_t off = (uintptr_t)baseVertex * sizeof(Vertex);
+        if (sb.aPos >= 0) {
+            glVertexAttribPointer((GLuint)sb.aPos, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (const void*)off);
+            glEnableVertexAttribArray((GLuint)sb.aPos);
+        }
+        if (sb.aUv >= 0) {
+            glVertexAttribPointer((GLuint)sb.aUv, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (const void*)(off + 8));
+            glEnableVertexAttribArray((GLuint)sb.aUv);
+        }
+        if (sb.aColor >= 0) {
+            glVertexAttribPointer((GLuint)sb.aColor, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), (const void*)(off + 16));
+            glEnableVertexAttribArray((GLuint)sb.aColor);
+        }
+        lastOff_ = ~(uintptr_t)0;  // the fixed arrays are re-pointed after a shader draw
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_[cur_]);
+        glDrawRangeElements(GL_TRIANGLES, 0, vertexCount - 1, (GLsizei)indexCount, GL_UNSIGNED_SHORT,
+                            (const void*)((uintptr_t)firstIndex * 2));
+        if (sb.aPos >= 0) glDisableVertexAttribArray((GLuint)sb.aPos);
+        if (sb.aUv >= 0) glDisableVertexAttribArray((GLuint)sb.aUv);
+        if (sb.aColor >= 0) glDisableVertexAttribArray((GLuint)sb.aColor);
+    }
+    void endShader() {
+        glUseProgram(0);
+        shaderOn_ = false;
+        prog_ = nullptr;
+        lastOff_ = ~(uintptr_t)0;
+    }
 
     void loadProjection() {
         glMatrixMode(GL_PROJECTION);
@@ -402,6 +467,26 @@ private:
         return rt;
     }
 
+    // extra texture units of ShaderBinding programs (unit 0 = the batch texture)
+    void bindTextureUnit(int unit, TextureSource* s) override {
+        if (!s) return;
+        if (unit <= 0) {
+            bindTexture(s);
+            return;
+        }
+        adopt(s);
+        if (s->isRenderTarget) {
+            if (!s->_gpuHandle) ensureRenderTarget(s);
+        } else if (!s->_gpuHandle || s->_gpuVersion != s->version) {
+            upload(s);  // binds on unit 0
+            boundTex_ = s->_gpuHandle;
+        }
+        glActiveTexture(GL_TEXTURE0 + (GLenum)unit);
+        glBindTexture(GL_TEXTURE_2D, s->_gpuHandle);
+        if (s->_gpuStyle != s->styleVersion) applyStyle(s);
+        glActiveTexture(GL_TEXTURE0);
+    }
+
     void bindTexture(TextureSource* s) {
         adopt(s);
         if (s->isRenderTarget) {
@@ -499,6 +584,7 @@ private:
     GLuint boundTex_ = 0;
     uint32_t gen_ = ++g_deviceGeneration;
     const CombinerProgram* prog_ = nullptr;
+    bool shaderOn_ = false;  // a ShaderBinding program is bound (glUseProgram)
     uint32_t progVersion_ = 0;
     bool alphaTest_ = false;
     float alphaRef_ = 0;

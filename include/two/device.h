@@ -66,15 +66,32 @@ const CombinerProgram& programTintPremultiplied();  // texture already premultip
 const CombinerProgram& programTintStraight();       // straight-alpha texture: rgb *= a in the combiner
 
 // ---------------------------------------------------------------------------------------------
+// A GPU program instead of a combiner program (pixi.js Shader on a Mesh / custom sprite shaders):
+// GLSL baked by Opengl3DS's glsl2pica (vertex shader = PICA code, fragment = combiner stages it
+// lowered). The vertex shader reads the batch vertices as attributes `pia_pos` (vec2, target
+// pixels), `pia_texcoord` (vec2, texture coordinates), `pia_color` (vec4, the vertex color as
+// written: tint, premultiplied by alpha) and gets `uniform mat4 pia_proj` (target pixels -> clip,
+// the same projection the fixed path uses); the batch texture is unit 0. `apply` sets the
+// program's own uniforms / extra textures (units 1, 2) right after it is bound for a draw.
+struct ShaderBinding {
+    uint32_t program = 0;  // GL program name (0 = draw with the default program instead)
+    void (*apply)(const ShaderBinding& self, void* user) = nullptr;
+    void* user = nullptr;
+    // attribute / uniform locations (device-owned cache, -2 = not looked up yet)
+    mutable int aPos = -2, aUv = -2, aColor = -2, uProj = -2;
+};
+
+// ---------------------------------------------------------------------------------------------
 // Draw state = batch key: consecutive geometry with equal state goes into one draw call.
 struct DrawState {
     TextureSource* texture = nullptr;
     const CombinerProgram* program = nullptr;  // null = programTint* chosen by texture premultiplication
+    const ShaderBinding* shader = nullptr;     // a GPU program (overrides `program`)
     BlendMode blend = BlendMode::Normal;
     uint8_t colorMask = 0xF;  // bit 0 r, 1 g, 2 b, 3 a
     uint8_t pad0 = 0, pad1 = 0;
     bool operator==(const DrawState& o) const {
-        return texture == o.texture && program == o.program && blend == o.blend && colorMask == o.colorMask;
+        return texture == o.texture && program == o.program && shader == o.shader && blend == o.blend && colorMask == o.colorMask;
     }
     bool operator!=(const DrawState& o) const { return !(*this == o); }
 };
@@ -143,6 +160,8 @@ public:
     virtual void setStencil(StencilMode mode, uint8_t ref) = 0;
     // a source is going away / changed size
     virtual void releaseTexture(TextureSource* s) = 0;
+    // binds a texture on unit 1 / 2 for a ShaderBinding program (call from ShaderBinding::apply)
+    virtual void bindTextureUnit(int unit, TextureSource* s) {}
     virtual void present() {}
     // 3D slider (0 when stereo is off), for Application
     virtual float slider3D() const { return 0; }

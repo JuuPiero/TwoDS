@@ -58,7 +58,7 @@ void Sprite::_render(RenderContext& ctx) {
         vertWorldId_ = 0;
     }
     const float* v = _worldVertices();
-    ctx.batcher.quad(ctx.state(t->source, worldBlend), v, t->uvs, packVertexColor(worldTint, worldAlpha));
+    ctx.batcher.quad(ctx.state(t->source, worldBlend, shader), v, t->uvs, packVertexColor(worldTint, worldAlpha));
 }
 
 void Sprite::_addOwnBounds(Bounds& b, const Matrix& m) {

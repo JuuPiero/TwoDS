@@ -86,6 +86,8 @@ private:
 public:
     std::vector<Container*> children;
     std::vector<Filter*> filters;      // not owned
+    // a GPU program for this object's own geometry (Sprite / Mesh: pixi.js Mesh shader); not owned
+    const ShaderBinding* shader = nullptr;
     std::function<void()> onRender;    // called before the container renders (pixi.js onRender)
     Matrix localTransform;
 

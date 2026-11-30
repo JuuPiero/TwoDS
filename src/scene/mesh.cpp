@@ -38,7 +38,7 @@ void Mesh::_render(RenderContext& ctx) {
     float u0 = tu.x0, v0 = tu.y0, du = tu.x1 - tu.x0, dv = tu.y3 - tu.y0;
     uint16_t* idx;
     uint16_t b;
-    Vertex* v = ctx.batcher.reserve(ctx.state(src, worldBlend), nv, ni, &idx, &b);
+    Vertex* v = ctx.batcher.reserve(ctx.state(src, worldBlend, shader), nv, ni, &idx, &b);
     const float* p = g.positions.data();
     for (uint32_t k = 0; k < nv; k++) {
         float lx = p[k * 2], ly = p[k * 2 + 1];

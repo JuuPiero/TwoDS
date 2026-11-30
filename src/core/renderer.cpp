@@ -209,7 +209,7 @@ TWO_ALWAYS_INLINE void Renderer::renderSpriteFast(Sprite* s, const Matrix& pw, u
         xy[4] = ax1 + cy1; xy[5] = by1 + dy1;
         xy[6] = ax0 + cy1; xy[7] = by0 + dy1;
     }
-    ctx.batcher.quad(ctx.state(t->source, blend), xy, t->uvs, packVertexColor(tint, a));
+    ctx.batcher.quad(ctx.state(t->source, blend, s->shader), xy, t->uvs, packVertexColor(tint, a));
 }
 
 void Renderer::renderContent(Container* c) {
