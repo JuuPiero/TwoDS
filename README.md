@@ -136,6 +136,10 @@ Khác biệt chính với PixiJS:
 - PNG được nhân alpha trước khi tải lên (premultiplied, như PixiJS); t3x (tex3ds) giữ alpha thẳng và
   dữ liệu PICA nguyên trạng (`glCompressedTexImage2D` native, có mipmap); combiner xử lý cả hai.
 - Định dạng tải lên: RGBA8, RGBA4, RGB565, RGBA5551, LA8, A8 (`TextureSourceOptions.format`).
+- Bộ nhớ texture (linear heap): `Assets::load` một file t3x chỉ đọc phần đầu, dữ liệu được đọc khi texture được vẽ lần
+  đầu. Khi hết chỗ, texture t3x không được vẽ ở frame này bị bỏ bản GPU (cũ nhất trước) rồi tải lại; chúng tự đọc lại
+  từ file khi được vẽ. `device->evictTextures(frame)` bỏ mọi texture t3x không vẽ từ frame đó (`frameIndex()`,
+  `textureBytes()`); ảnh vẫn không vừa được báo `TwoDS: out of texture memory: <file> needs N KB ...`.
 - `scaleMode` (Linear/Nearest), `addressMode` (Clamp/Repeat/MirrorRepeat).
 
 ### Graphics

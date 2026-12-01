@@ -13,6 +13,12 @@
 #include <GL/gl.h>
 #include <GL/glext.h>
 #include <gl3ds.h>
+#ifdef __3DS__
+#include <3ds/types.h>
+extern "C" {
+#include <3ds/allocator/linear.h>
+}
+#endif
 #include <cstring>
 #include "two/platform.h"
 #include "two/renderer.h"
@@ -260,6 +266,7 @@ public:
 
     void releaseTexture(TextureSource* s) override {
         adopt(s);  // names of an older device died with its context: nothing to delete
+        forgetResident(s);
         if (s->_gpuHandle) {
             GLuint n = s->_gpuHandle;
             if (boundTex_ == n) boundTex_ = 0;
@@ -277,7 +284,96 @@ public:
         s->_gpuStyle = 0;
     }
 
+    size_t evictTextures(uint32_t since) override {
+        size_t freed = 0;
+        for (size_t i = 0; i < resident_.size();) {
+            TextureSource* s = resident_[i];
+            if (s->lastUseFrame < since && evictable(s)) {
+                freed += s->gpuBytes;
+                evict(s);  // swap-removes resident_[i]
+            } else {
+                i++;
+            }
+        }
+        return freed;
+    }
+
+    uint32_t frameIndex() const override { return frame_; }
+    size_t textureBytes() const override { return textureBytes_; }
+
 private:
+    // --- texture memory: uploaded textures, eviction of reloadable ones, out-of-memory recovery ---
+    static bool evictable(const TextureSource* s) {
+        return !s->sourcePath.empty() && TextureSource::reloader && !s->isRenderTarget && !s->keepPixels &&
+               s->format == TextureFormat::Native;
+    }
+
+    void forgetResident(TextureSource* s) {
+        if (!s->gpuBytes) return;
+        for (size_t i = 0; i < resident_.size(); i++)
+            if (resident_[i] == s) {
+                resident_[i] = resident_.back();
+                resident_.pop_back();
+                break;
+            }
+        textureBytes_ -= s->gpuBytes;
+        s->gpuBytes = 0;
+        freedGen_++;
+    }
+
+    // drops the GPU copy (the TextureSource and its Textures stay valid; the next bind reloads it)
+    void evict(TextureSource* s) {
+        forgetResident(s);
+        if (s->_gpuHandle) {
+            GLuint n = s->_gpuHandle;
+            if (boundTex_ == n) boundTex_ = 0;
+            glDeleteTextures(1, &n);
+            s->_gpuHandle = 0;
+        }
+        std::vector<uint8_t>().swap(s->nativeData);
+        s->_gpuVersion = 0;
+        s->_gpuStyle = 0;
+        s->evicted = true;
+    }
+
+    // out of texture memory while uploading `self`: evicts reloadable textures not drawn in this frame,
+    // least recently drawn first, until `need` bytes are freed; returns the bytes freed
+    size_t evictForUpload(TextureSource* self, size_t need) {
+        size_t freed = 0;
+        while (freed < need) {
+            TextureSource* oldest = nullptr;
+            for (TextureSource* s : resident_)
+                if (s != self && s->lastUseFrame < frame_ && evictable(s) &&
+                    (!oldest || s->lastUseFrame < oldest->lastUseFrame))
+                    oldest = s;
+            if (!oldest) break;
+            freed += oldest->gpuBytes;
+            evict(oldest);
+        }
+        return freed;
+    }
+
+    void outOfMemory(TextureSource* s, size_t need) {
+        s->_oomGen = freedGen_;
+        size_t linear = 0;
+#ifdef __3DS__
+        linear = linearSpaceFree();
+#endif
+        log("TwoDS: out of texture memory: %s needs %u KB (linear heap free %u KB, textures %u KB in %u)\n",
+            s->label.empty() ? "(texture)" : s->label.c_str(), (unsigned)(need >> 10), (unsigned)(linear >> 10),
+            (unsigned)(textureBytes_ >> 10), (unsigned)resident_.size());
+    }
+
+    void addResident(TextureSource* s, size_t bytes) {
+        s->gpuBytes = bytes;
+        textureBytes_ += bytes;
+        resident_.push_back(s);
+    }
+
+    std::vector<TextureSource*> resident_;  // textures holding GPU storage (gpuBytes > 0)
+    size_t textureBytes_ = 0;
+    uint32_t freedGen_ = 1;  // bumped whenever texture memory is released (failed uploads retry then)
+
     bool targetHasStencil() const { return !target_.texture || target_.texture->rtStencil; }
 
     // ShaderBinding draws: the program's attributes over the same stream, `pia_proj` = the
@@ -378,13 +474,36 @@ private:
         if (s->_gpuGen == gen_) return;
         s->_gpuGen = gen_;
         s->_gpuHandle = 0;
+        s->gpuBytes = 0;  // counted by the old device
+        s->_oomGen = 0;
         delete (RtData*)s->_gpuData;  // just the struct: its framebuffer names died with the old context
         s->_gpuData = nullptr;
         s->_gpuVersion = 0;
         s->_gpuStyle = 0;
     }
 
+    static int nativeBpp(uint32_t f) {  // bits per pixel of a native format
+        switch (f) {
+            case GL_RGBA8_NATIVE_3DS: return 32;
+            case GL_RGB8_NATIVE_3DS: return 24;
+            case GL_LUMINANCE8_NATIVE_3DS:
+            case GL_ALPHA8_NATIVE_3DS:
+            case GL_LUMINANCE4_ALPHA4_NATIVE_3DS:
+            case GL_ETC1_ALPHA4_NATIVE_3DS: return 8;
+            case GL_LUMINANCE4_NATIVE_3DS:
+            case GL_ALPHA4_NATIVE_3DS:
+            case GL_ETC1_RGB8_NATIVE_3DS: return 4;
+            default: return 16;
+        }
+    }
+
+    static void drainErrors() {
+        for (int i = 0; i < 8 && glGetError() != GL_NO_ERROR; i++) {
+        }
+    }
+
     void upload(TextureSource* s) {
+        forgetResident(s);  // storage is (re)allocated below
         if (!s->_gpuHandle) {
             GLuint n;
             glGenTextures(1, &n);
@@ -393,52 +512,83 @@ private:
         glBindTexture(GL_TEXTURE_2D, s->_gpuHandle);
         boundTex_ = s->_gpuHandle;
         const GLsizei W = (GLsizei)s->allocWidth, H = (GLsizei)s->allocHeight;
+        size_t bytes = 0;
+        bool failed = false;
         if (s->isRenderTarget) {
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            bytes = (size_t)W * H * 4;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                drainErrors();
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                failed = glGetError() == GL_OUT_OF_MEMORY;
+                if (!failed || !evictForUpload(s, bytes)) break;
+            }
         } else if (s->format == TextureFormat::Native) {
-            const uint8_t* p = s->nativeData.data();
-            size_t left = s->nativeData.size();
-            int bpp = 0;  // bits per pixel of the native format
-            switch (s->nativeFormat) {
-                case GL_RGBA8_NATIVE_3DS: bpp = 32; break;
-                case GL_RGB8_NATIVE_3DS: bpp = 24; break;
-                case GL_LUMINANCE8_NATIVE_3DS:
-                case GL_ALPHA8_NATIVE_3DS:
-                case GL_LUMINANCE4_ALPHA4_NATIVE_3DS:
-                case GL_ETC1_ALPHA4_NATIVE_3DS: bpp = 8; break;
-                case GL_LUMINANCE4_NATIVE_3DS:
-                case GL_ALPHA4_NATIVE_3DS:
-                case GL_ETC1_RGB8_NATIVE_3DS: bpp = 4; break;
-                default: bpp = 16; break;
+            // an evicted texture (or one whose upload failed): its data comes back from its file
+            if (s->nativeData.empty() && evictable(s) && !TextureSource::reloader(s))
+                log("TwoDS: cannot reload %s\n", s->sourcePath.c_str());
+            s->evicted = false;
+            const int bpp = nativeBpp(s->nativeFormat);
+            for (int attempt = 0; attempt < 2; attempt++) {
+                drainErrors();
+                const uint8_t* p = s->nativeData.data();
+                size_t left = s->nativeData.size();
+                bytes = 0;
+                for (int l = 0; l < s->nativeLevels; l++) {
+                    GLsizei lw = W >> l, lh = H >> l;
+                    if (lw < 8 || lh < 8) break;
+                    size_t sz = (size_t)lw * lh * bpp / 8;
+                    if (sz > left) break;
+                    glCompressedTexImage2D(GL_TEXTURE_2D, l, s->nativeFormat, lw, lh, 0, (GLsizei)sz, p);
+                    if (glGetError() == GL_OUT_OF_MEMORY) {
+                        failed = true;
+                        break;
+                    }
+                    p += sz;
+                    left -= sz;
+                    bytes += sz;
+                }
+                if (!failed) break;
+                // what the whole chain needs (level 0 failing = nothing allocated)
+                size_t need = 0;
+                for (int l = 0; l < s->nativeLevels && (W >> l) >= 8 && (H >> l) >= 8; l++)
+                    need += (size_t)(W >> l) * (H >> l) * bpp / 8;
+                bytes = need;
+                if (attempt == 1 || !evictForUpload(s, need)) break;
+                failed = false;
             }
-            for (int l = 0; l < s->nativeLevels; l++) {
-                GLsizei lw = W >> l, lh = H >> l;
-                if (lw < 8 || lh < 8) break;
-                size_t sz = (size_t)lw * lh * bpp / 8;
-                if (sz > left) break;
-                glCompressedTexImage2D(GL_TEXTURE_2D, l, s->nativeFormat, lw, lh, 0, (GLsizei)sz, p);
-                p += sz;
-                left -= sz;
-            }
-            if (!s->keepPixels) {
-                std::vector<uint8_t>().swap(s->nativeData);
-            }
+            // reloadable data is dropped either way (a failed upload reloads when memory is freed)
+            if (!s->keepPixels && (!failed || evictable(s))) std::vector<uint8_t>().swap(s->nativeData);
         } else {
             GLenum fmt = GL_RGBA, type = GL_UNSIGNED_BYTE;
+            int bpp = 4;
             switch (s->format) {
-                case TextureFormat::RGBA4: type = GL_UNSIGNED_SHORT_4_4_4_4; break;
-                case TextureFormat::RGB565: fmt = GL_RGB; type = GL_UNSIGNED_SHORT_5_6_5; break;
-                case TextureFormat::RGBA5551: type = GL_UNSIGNED_SHORT_5_5_5_1; break;
-                case TextureFormat::LA8: fmt = GL_LUMINANCE_ALPHA; break;
-                case TextureFormat::A8: fmt = GL_ALPHA; break;
+                case TextureFormat::RGBA4: type = GL_UNSIGNED_SHORT_4_4_4_4; bpp = 2; break;
+                case TextureFormat::RGB565: fmt = GL_RGB; type = GL_UNSIGNED_SHORT_5_6_5; bpp = 2; break;
+                case TextureFormat::RGBA5551: type = GL_UNSIGNED_SHORT_5_5_5_1; bpp = 2; break;
+                case TextureFormat::LA8: fmt = GL_LUMINANCE_ALPHA; bpp = 2; break;
+                case TextureFormat::A8: fmt = GL_ALPHA; bpp = 1; break;
                 default: break;
             }
             if (!s->pixels.empty()) {
-                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-                glTexImage2D(GL_TEXTURE_2D, 0, (GLint)fmt, W, H, 0, fmt, type, s->pixels.data());
-                if (s->mipmaps) glGenerateMipmap(GL_TEXTURE_2D);
-                if (!s->keepPixels) std::vector<uint8_t>().swap(s->pixels);
+                bytes = (size_t)W * H * bpp;
+                if (s->mipmaps) bytes += bytes / 3;
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    drainErrors();
+                    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+                    glTexImage2D(GL_TEXTURE_2D, 0, (GLint)fmt, W, H, 0, fmt, type, s->pixels.data());
+                    if (s->mipmaps) glGenerateMipmap(GL_TEXTURE_2D);
+                    failed = glGetError() == GL_OUT_OF_MEMORY;
+                    if (!failed || attempt == 1 || !evictForUpload(s, bytes)) break;
+                }
+                // a failed upload keeps its pixels for the retry
+                if (!failed && !s->keepPixels) std::vector<uint8_t>().swap(s->pixels);
             }
+        }
+        if (failed) {
+            outOfMemory(s, bytes);  // drawn white until texture memory is freed (bindTexture retries)
+        } else {
+            s->_oomGen = 0;
+            if (bytes) addResident(s, bytes);
         }
         s->_gpuVersion = s->version;
         applyStyle(s);
@@ -475,9 +625,10 @@ private:
             return;
         }
         adopt(s);
+        s->lastUseFrame = frame_;
         if (s->isRenderTarget) {
             if (!s->_gpuHandle) ensureRenderTarget(s);
-        } else if (!s->_gpuHandle || s->_gpuVersion != s->version) {
+        } else if (!s->_gpuHandle || s->_gpuVersion != s->version || (s->_oomGen && s->_oomGen != freedGen_)) {
             upload(s);  // binds on unit 0
             boundTex_ = s->_gpuHandle;
         }
@@ -489,9 +640,10 @@ private:
 
     void bindTexture(TextureSource* s) {
         adopt(s);
+        s->lastUseFrame = frame_;
         if (s->isRenderTarget) {
             if (!s->_gpuHandle) ensureRenderTarget(s);
-        } else if (!s->_gpuHandle || s->_gpuVersion != s->version) {
+        } else if (!s->_gpuHandle || s->_gpuVersion != s->version || (s->_oomGen && s->_oomGen != freedGen_)) {
             upload(s);
         }
         if (boundTex_ != s->_gpuHandle) {

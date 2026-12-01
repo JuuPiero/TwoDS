@@ -62,6 +62,17 @@ public:
     // binding a name of the destroyed GL context
     uint32_t _gpuGen = 0;
 
+    // Reloadable textures (t3x loaded from a file): the device may drop the GPU copy of one not drawn
+    // recently (texture memory full, Device::evictTextures) and reloads it from `sourcePath` the next
+    // time it is drawn. Empty = never evicted.
+    std::string sourcePath;
+    uint32_t lastUseFrame = 0;  // device frame of the last bind
+    size_t gpuBytes = 0;        // texture memory the device holds for it (0 = none)
+    bool evicted = false;       // GPU copy dropped; the data reloads on the next bind
+    uint32_t _oomGen = 0;       // device "memory freed" counter when its upload last failed (0 = ok)
+    // refills nativeData of an evicted source from sourcePath (installed by Assets)
+    static bool (*reloader)(TextureSource* s);
+
     TextureSource();
     virtual ~TextureSource();
     TextureSource(const TextureSource&) = delete;

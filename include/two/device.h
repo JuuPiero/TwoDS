@@ -160,6 +160,13 @@ public:
     virtual void setStencil(StencilMode mode, uint8_t ref) = 0;
     // a source is going away / changed size
     virtual void releaseTexture(TextureSource* s) = 0;
+    // Drops the GPU copy of every reloadable texture (TextureSource::sourcePath) not drawn since device
+    // frame `since`; they reload from their file when drawn again. Returns the bytes freed.
+    virtual size_t evictTextures(uint32_t since) { return 0; }
+    // frame counter (bumped by beginFrame), the clock of TextureSource::lastUseFrame
+    virtual uint32_t frameIndex() const { return 0; }
+    // texture memory held by uploaded textures (bytes)
+    virtual size_t textureBytes() const { return 0; }
     // binds a texture on unit 1 / 2 for a ShaderBinding program (call from ShaderBinding::apply)
     virtual void bindTextureUnit(int unit, TextureSource* s) {}
     virtual void present() {}

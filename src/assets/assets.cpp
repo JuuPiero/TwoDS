@@ -1,6 +1,7 @@
 // TwoDS - Assets, image decoding, Spritesheet.
 #include "two/assets.h"
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include "json.h"
@@ -76,35 +77,98 @@ static uint32_t glNativeFormat(GPU_TEXCOLOR f) {
     }
 }
 
+// bits per pixel of a GPU_TEXCOLOR
+static int gpuBpp(int f) {
+    switch (f) {
+        case GPU_RGBA8: return 32;
+        case GPU_RGB8: return 24;
+        case GPU_L8:
+        case GPU_A8:
+        case GPU_LA4:
+        case GPU_ETC1A4: return 8;
+        case GPU_L4:
+        case GPU_A4:
+        case GPU_ETC1: return 4;
+        default: return 16;
+    }
+}
+
+// Reads a 2D .t3x straight into s->nativeData (libctru's decompress: no linear-heap copy through a
+// C3D_Tex). Header: u16 subtextures, u8 log2 sizes - 3 (w bits 0-2, h bits 3-5, bit 6 = cube map),
+// u8 GPU format, u8 mipmap levels, subtextures (6 x u16), then the compressed texture data.
+// headerOnly: the description alone (data = the first 17 bytes at least); dataOnly: refills nativeData
+static bool parseT3x(const uint8_t* data, size_t size, TextureSource* s, bool dataOnly, bool headerOnly = false) {
+    if (size < 5) return false;
+    const unsigned subs = data[0] | (data[1] << 8);
+    const uint8_t sizes = data[2];
+    if (sizes & 0x40) return false;  // cube map: not a TextureSource
+    const int fmt = data[3];
+    const uint32_t glFmt = glNativeFormat((GPU_TEXCOLOR)fmt);
+    if (!glFmt) return false;
+    const uint32_t w = 1u << ((sizes & 7) + 3), h = 1u << (((sizes >> 3) & 7) + 3);
+    const int levels = data[4] + 1;
+    size_t off = 5 + (size_t)subs * 12;
+    if (off > size) return false;
+    size_t total = 0;
+    for (int l = 0; l < levels; l++) total += (size_t)(w >> l) * (h >> l) * gpuBpp(fmt) / 8;
+    if (!dataOnly) {
+        s->format = TextureFormat::Native;
+        s->nativeFormat = glFmt;
+        s->nativeLevels = levels;
+        s->allocWidth = w;
+        s->allocHeight = h;
+        s->width = subs ? (uint32_t)(data[5] | (data[6] << 8)) : w;
+        s->height = subs ? (uint32_t)(data[7] | (data[8] << 8)) : h;
+        s->flipV = true;                // PICA order: v = 0 is the bottom row
+        s->premultipliedAlpha = false;  // tex3ds keeps straight alpha
+        s->mipmaps = levels > 1;
+    }
+    if (headerOnly) return true;
+    s->nativeData.resize(total);
+    if (!decompress(s->nativeData.data(), total, nullptr, (void*)(data + off), size - off)) {
+        std::vector<uint8_t>().swap(s->nativeData);
+        return false;
+    }
+    return true;
+}
+
 static TextureSource* loadT3x(const uint8_t* data, size_t size, const TextureSourceOptions& o) {
-    C3D_Tex tex;
-    Tex3DS_Texture t3x = Tex3DS_TextureImport(data, size, &tex, nullptr, false);
-    if (!t3x) return nullptr;
-    uint32_t fmt = glNativeFormat(tex.fmt);
-    if (!fmt) {
-        C3D_TexDelete(&tex);
-        Tex3DS_TextureFree(t3x);
+    TextureSource* s = new TextureSource();
+    if (!parseT3x(data, size, s, false)) {
+        delete s;
         return nullptr;
     }
-    const Tex3DS_SubTexture* sub = Tex3DS_GetSubTexture(t3x, 0);
-    TextureSource* s = new TextureSource();
-    s->format = TextureFormat::Native;
-    s->nativeFormat = fmt;
-    s->nativeLevels = tex.maxLevel + 1;
-    size_t total = 0;
-    for (int l = 0; l < s->nativeLevels; l++) total += C3D_TexCalcLevelSize(tex.size, l);
-    s->nativeData.assign((const uint8_t*)tex.data, (const uint8_t*)tex.data + total);
-    s->allocWidth = tex.width;
-    s->allocHeight = tex.height;
-    s->width = sub ? sub->width : tex.width;
-    s->height = sub ? sub->height : tex.height;
-    s->flipV = true;                 // PICA order: v = 0 is the bottom row
-    s->premultipliedAlpha = false;   // tex3ds keeps straight alpha
     s->scaleMode = o.scaleMode;
     s->addressMode = o.addressMode;
-    s->mipmaps = s->nativeLevels > 1;
-    C3D_TexDelete(&tex);
-    Tex3DS_TextureFree(t3x);
+    return s;
+}
+
+// TextureSource::reloader: the data of an evicted t3x texture, read again from its file
+static bool reloadT3x(TextureSource* s) {
+    std::vector<uint8_t> data;
+    if (!readFile(s->sourcePath, data)) return false;
+    return parseT3x(data.data(), data.size(), s, true);
+}
+
+// A t3x texture described by its header only: the data is read from the file when it is first drawn (the device
+// reloads it like an evicted texture), so textures of hidden objects cost no memory
+static TextureSource* lazyT3x(const std::string& path, const TextureSourceOptions& o) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return nullptr;
+    uint8_t head[17];
+    size_t n = fread(head, 1, sizeof head, f);
+    fclose(f);
+    TextureSource* s = new TextureSource();
+    if (n < 5 || !parseT3x(head, n, s, false, true)) {
+        delete s;
+        return nullptr;
+    }
+    s->scaleMode = o.scaleMode;
+    s->addressMode = o.addressMode;
+    s->label = path;
+    s->sourcePath = path;
+    s->evicted = true;
+    TextureSource::reloader = reloadT3x;
     return s;
 }
 #endif
@@ -113,7 +177,11 @@ TextureSource* textureSourceFromFile(const std::string& path, const uint8_t* dat
     if (extension(path) == ".t3x") {
 #ifdef __3DS__
         TextureSource* s = loadT3x(data, size, o);
-        if (s) s->label = path;
+        if (s) {
+            s->label = path;
+            s->sourcePath = path;  // reloadable: the device may evict it
+            TextureSource::reloader = reloadT3x;
+        }
         return s;
 #else
         return nullptr;
@@ -210,12 +278,16 @@ template <>
 Texture* Assets::load<Texture>(const std::string& path) {
     if (Texture* t = get<Texture>(path)) return t;
     std::string full = resolve(path);
+    TextureSource* s = nullptr;
+#ifdef __3DS__
+    if (extension(full) == ".t3x") s = lazyT3x(full, textureOptions);
+#endif
     std::vector<uint8_t> data;
-    if (!readFile(full, data)) {
+    if (!s && !readFile(full, data)) {
         log("TwoDS: cannot read %s\n", full.c_str());
         return Texture::EMPTY();
     }
-    TextureSource* s = textureSourceFromFile(full, data.data(), data.size(), textureOptions);
+    if (!s) s = textureSourceFromFile(full, data.data(), data.size(), textureOptions);
     if (!s) {
         log("TwoDS: cannot decode %s\n", full.c_str());
         return Texture::EMPTY();

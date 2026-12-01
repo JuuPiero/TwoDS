@@ -12,6 +12,8 @@ void setCurrentDevice(Device* d) { g_device = d; }
 
 static uint32_t g_sourceUid = 1;
 
+bool (*TextureSource::reloader)(TextureSource* s) = nullptr;
+
 TextureSource::TextureSource() : uid(g_sourceUid++) {}
 
 TextureSource::~TextureSource() {
@@ -31,7 +33,7 @@ static int bytesPerPixel(TextureFormat f) {
 }
 
 size_t TextureSource::byteSize() const {
-    if (format == TextureFormat::Native) return nativeData.size();
+    if (format == TextureFormat::Native) return gpuBytes ? gpuBytes : nativeData.size();
     return (size_t)allocWidth * allocHeight * bytesPerPixel(format);
 }
 
