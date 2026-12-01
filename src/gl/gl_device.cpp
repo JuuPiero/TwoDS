@@ -222,13 +222,18 @@ public:
             bits |= GL_COLOR_BUFFER_BIT;
             applyColorMask(0xF);
         }
-        if (stencil && targetHasStencil()) {
+        const bool clearStencil = stencil && targetHasStencil();
+        if (clearStencil) {
             glClearStencil(0);
             glStencilMask(0xFF);
             stencilWriteMask_ = 0xFF;
+            // Depth and stencil share an attachment. Enable depth writes for this clear
+            // so Opengl3DS can clear both together with a GX memory fill.
+            glDepthMask(GL_TRUE);
             bits |= GL_STENCIL_BUFFER_BIT | GL_DEPTH_BUFFER_BIT;
         }
         if (bits) glClear(bits);
+        if (clearStencil) glDepthMask(GL_FALSE);
     }
 
     void setScissor(const Rectangle* r) override {
